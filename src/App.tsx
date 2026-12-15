@@ -190,8 +190,8 @@ export default function App() {
             </>
           ) : (
             <div className="welcome">
-              <img className="welcome-logo-img" src={logo} alt="LinuxSSH" />
-              <div className="welcome-title">LinuxSSH</div>
+              <img className="welcome-logo-img" src={logo} alt="Telnet" />
+              <div className="welcome-title">Telnet</div>
               <div className="welcome-sub">简洁优雅的 SSH 终端、远程文件与 Windows 远程桌面管理</div>
               <div className="welcome-group">
                 <div className="welcome-group-title">默认分组</div>
