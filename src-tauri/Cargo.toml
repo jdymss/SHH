@@ -1,0 +1,42 @@
+[package]
+name = "linuxssh"
+version = "0.4.5"
+description = "A clean, macOS-style SSH client for Windows"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+window-vibrancy = "0.6"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+dirs = "5"
+tokio = { version = "1", features = ["sync", "time", "fs", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+sha2 = "0.10"
+rand = "0.8"
+
+[profile.dev]
+opt-level = 1
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+ssh2 = { version = "0.9", features = ["vendored-openssl"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ssh2 = "0.9"
+
+[profile.release]
+lto = true
+strip = true

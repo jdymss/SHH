@@ -1,0 +1,46 @@
+name: macOS smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to smoke test"
+        required: true
+        default: "v0.4.5"
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download arm64 dmg from Release
+        run: |
+          VER="${{ inputs.tag }}"; VER="${VER#v}"
+          URL="https://github.com/majorOUC/LinuxSSH/releases/download/${{ inputs.tag }}/LinuxSSH_${VER}_aarch64.dmg"
+          echo "asset: $URL"
+          curl -fL -o /tmp/linuxssh.dmg "$URL"
+      - name: Mount dmg, copy app, strip quarantine
+        run: |
+          hdiutil attach -nobrowse -quiet -mountpoint /tmp/dmgmnt /tmp/linuxssh.dmg
+          cp -R /tmp/dmgmnt/LinuxSSH.app /tmp/LinuxSSH.app
+          hdiutil detach -quiet /tmp/dmgmnt
+          xattr -cr /tmp/LinuxSSH.app
+          codesign -dv /tmp/LinuxSSH.app 2>&1 | head -5
+      - name: Launch binary and probe
+        run: |
+          /tmp/LinuxSSH.app/Contents/MacOS/linuxssh >/tmp/linuxssh.log 2>&1 &
+          sleep 10
+          if pgrep -x linuxssh >/dev/null; then echo "PROCESS_ALIVE"; else echo "PROCESS_DEAD"; fi
+          screencapture -x /tmp/shot.png || echo "screencapture unavailable"
+          echo "--- app log ---"
+          tail -40 /tmp/linuxssh.log || true
+      - name: Assert process alive
+        run: pgrep -x linuxssh
+      - name: Upload screenshot and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-smoke
+          path: |
+            /tmp/shot.png
+            /tmp/linuxssh.log

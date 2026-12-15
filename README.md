@@ -1,0 +1,141 @@
+# LinuxSSH
+
+一款 macOS 设计风格的 SSH 远程服务器管理工具（Windows / macOS 双平台），对标 FinalShell 的核心能力：
+**上终端 + 下文件** 的经典分屏布局，配合磨砂侧栏、深色沉浸终端与克制的苹果风视觉。
+当前版本 **v0.4.5**：更新包保存目录与安装目录可选（静默更新跟随所选目录）、macOS 双架构（M 系列 / Intel）、应用内更新检查走 Rust 原生通道、目录树拖拽调宽、应用内更新静默换装（保留配置）、文件目录树侧栏、监控侧栏增强（连接 IP / 瞬时进程 Top5 / 目录空间）、设置中心、完整暗色主题、环形 CPU 监控。
+
+**产品主页**：<https://majorouc.github.io/LinuxSSH/>（GitHub Pages）
+
+## 界面预览
+
+| 明亮 | 黑暗 |
+| --- | --- |
+| ![明亮主界面](https://aka.doubaocdn.com/s/nP0t4WaORV) | ![黑暗主界面](https://aka.doubaocdn.com/s/JUUkgVrh6u) |
+
+设置中心：外观三档、连接管理（改名 / 删除）、应用内检查更新：
+
+![设置中心](https://aka.doubaocdn.com/s/AT8YGrCYk2)
+
+> 预览图为真实前端代码渲染（演示数据），非真机截屏。
+
+## 技术栈
+
+- **外壳**：Tauri 2（Rust）+ WebView2，无边框自绘标题栏，Acrylic/Tabbed 磨砂材质
+- **前端**：React 18 + TypeScript + Vite + Zustand，终端渲染 xterm.js
+- **SSH 核心**：Rust `ssh2`（libssh2，Windows 下走 WinCNG；macOS 下 vendored OpenSSL 静态链接，不依赖本机环境）
+  - 每连接一个工作线程：PTY 终端流式输出（base64 事件推送）+ SFTP 命令队列
+  - 文件传输分块执行，块间隙泵终端输出，保证传输时终端不卡
+- **凭据安全**：密码存 Windows 凭据管理器 / macOS 钥匙串（`keyring` 分平台后端），主机密钥 TOFU 校验（变更拒连）
+
+## 安装
+
+从 [Releases](../../releases) 下载：
+
+**Windows（10/11 x64）**
+
+- `LinuxSSH_x.x.x_x64-setup.exe`：安装包（开始菜单快捷方式 + 卸载项）
+- `linuxssh.exe`：绿色单文件版，双击即用
+
+WebView2 运行时 Win11 自带、Win10 通常随 Edge 已安装，缺失时安装包会联网补装。
+未签名二进制可能触发 SmartScreen 提示（更多信息 → 仍要运行）。
+
+**macOS（11+，Apple Silicon / Intel）**
+
+- `LinuxSSH_x.x.x_aarch64.dmg` / `LinuxSSH_x.x.x_x64.dmg`：安装版，拖入 Applications
+- `LinuxSSH-macOS-arm64.app.zip` / `LinuxSSH-macOS-x64.app.zip`：绿色版，解压即用
+- 芯片不确定：左上角  →「关于本机」，M 开头选 aarch64，Intel 选 x64
+
+未签名包首次打开会被 Gatekeeper 拦截：右键图标 →「打开」→ 再点「打开」；或终端执行 `xattr -cr /Applications/LinuxSSH.app`。
+macOS 专属适配：窗口磨砂 vibrancy、Cmd+C / Cmd+V 复制粘贴、密码存 macOS 钥匙串。
+
+覆盖升级不影响连接、凭据与界面偏好；也可在应用内「设置 → 更新」检查新版本（应用内下载 + 静默换装，不跳浏览器）。
+更新包保存目录与安装目录均可在设置中指定：安装包下载后保留在所选目录、不自动删除；静默更新默认跟随当前安装位置，也可装进新目录（旧版从原位置卸载）。
+
+## 功能（v0.4）
+
+### 连接与终端
+
+- 主机管理、搜索、密码/私钥认证、记住密码；同地址连接自动去重
+- **新建连接时自动读取 `~/.ssh/config`**：单条填表 / 一键全部导入（支持 Include、~ 展开）；另有 ssh config 可视化编辑器
+- **顶栏终端多标签**：同主机开新终端、跨主机切换、"+"菜单新建连接；标签标题随改名同步
+- 终端（xterm-256color、常亮光标、断线提示与重连）；复制粘贴全套键位：
+  Ctrl+Shift+C/V、Ctrl+C 有选区复制否则 SIGINT、Ctrl+V / 右键 / Shift+Insert 粘贴、Ctrl+Insert 复制；
+  macOS 下 Cmd+C / Cmd+V 生效（Cmd+C 无选区时也复制）
+
+### 文件与传输
+
+- SFTP：目录浏览/面包屑、上传（按钮/拖拽）、下载、**文件夹递归下载**、新建文件夹、删除；
+  完整列：名称/大小/类型/修改时间/权限(rwx)/用户(组)；文件图标按类型着色
+- **左侧目录树侧栏**：懒加载子目录、自动展开当前路径祖先链（上一级与兄弟目录一眼可见）、
+  点击跳转/箭头展开、可折叠且偏好记忆；**分隔线拖拽调宽（150–420px）并记忆**；回退按钮为左箭头、紧贴路径右侧；表头整行吸顶
+- **传输记录面板**：实时速度（指数平滑防抖）、进度、**任务取消**、已完成/失败留痕，可清除
+
+### 监控（免 agent）
+
+- 侧栏监控/系统信息双页签；**连接 IP 行 + CPU 环形仪表 + 趋势曲线**
+- **进程 Top5（瞬时口径）**：/proc ticks 差值计算瞬时 CPU，按瞬时降序，热力着色；BusyBox 环境回退 ps 均值
+- **目录空间段**：根目录各文件夹占用（du -x，不跨子挂载）+ 所在文件系统可用（df），青色占用条；
+  占用与可用为不同口径（文件夹内容体积 vs 盘级剩余），悬停可见盘级总量；≥1T 自动进位 T
+- 目录扫描整体后台化，不阻塞采样循环；内存/交换/磁盘语义配色占用条、网络速率双曲线、负载；系统信息大字号宽松排版
+- **按主机常驻采样**：切换标签不重置曲线；2 秒采样；复用 SSH 连接跑持久采集循环（/proc + df + ps + du + uname）
+- 完整监控页（大曲线 + 进程表）；侧栏宽度可拖拽；状态栏常驻迷你 CPU 与连接延迟
+
+### 设置中心（v0.4 新增）
+
+- **外观**：跟随系统 / 明亮 / 黑暗三档，立即生效并本机保存；完整暗色主题覆写全部组件
+- **连接管理**：查看已存连接、行内改名（回车保存/Esc 取消）、二次确认删除（清凭据并断开在线会话）
+- **检查更新**：Rust 原生通道比对 GitHub Releases（系统代理/UA/超时，不受 WebView 网络策略限制），三态提示；发现新版应用内直接下载（进度条）+ 静默换装重启（卸旧版、保留连接与凭据），全程不跳浏览器
+- **更新目录可选**：更新包保存目录与安装目录各自选择并记忆；静默更新经 NSIS `/D=` 装到所选目录（默认跟随当前安装位置）；安装包保留不自动清理
+
+### 视觉
+
+- 暖纸白底 + 语义多色仪表盘、三级字阶、发丝线分隔、指数缓动、reduced-motion 与键盘焦点环
+- 右侧两段布局：终端 / 文件管理，分隔线可拖拽
+- macOS 下窗口磨砂 vibrancy + 10px 圆角，与系统桌面材质融合
+
+规划中：命令片段、端口转发、跳板机（ProxyJump）、⌘K 命令面板、多会话广播输入。
+
+## 开发
+
+```powershell
+npm install          # 前端依赖
+npm run tauri dev    # 开发模式（需要 Rust MSVC 工具链 + VS Build Tools C++ 工作负载）
+npm run tauri build  # 打包 NSIS 安装包
+```
+
+Linux 交叉编译 Windows 包（本仓库 Windows Release 产物的构建方式）：
+
+```bash
+npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
+```
+
+macOS 包由 GitHub Actions 官方 macOS runner 构建（`.github/workflows/macos.yml`，双架构 dmg + app，
+推 tag 或手动触发）；Linux 交叉编译 macOS 不可靠，故不走交叉。
+
+## 目录结构
+
+```
+src/                  React 前端
+  components/         TitleBar / Sidebar / TerminalArea / FilePanel / StatusBar /
+                      ConnectDialog / SshConfigEditor / MonitorPanel / Settings
+  store.ts            Zustand 状态（会话/传输/按主机监控）
+  theme.ts            主题偏好（跟随系统/明亮/黑暗）
+  api.ts              Tauri invoke 封装
+src-tauri/
+  src/main.rs         Tauri 命令层（主机 CRUD、连接、终端、SFTP、监控）
+  src/ssh.rs          SSH 工作线程（PTY + SFTP + 分块传输 + 监控通道）
+  src/monitor.rs      /proc 采集脚本与解析（CPU 差值、网速、内存、磁盘、进程）
+  src/sshconfig.rs    ~/.ssh/config 解析（Host/Include/通配符）
+  src/hosts.rs        主机持久化 + 凭据管理器 + TOFU
+```
+
+## 数据存储
+
+- 主机列表：`%APPDATA%\LinuxSSH\hosts.json`（macOS：`~/Library/Application Support/LinuxSSH/hosts.json`）
+- 主机密钥指纹：同目录 `known_hosts.json`
+- 密码：Windows 凭据管理器 / macOS 钥匙串（服务名 `LinuxSSH`）
+- 界面偏好（主题/侧栏宽度/更新包保存目录/安装目录）与 WebView 缓存：`%LOCALAPPDATA%\com.linuxssh.app\`（macOS：`~/Library/WebKit/com.linuxssh.app/`）
+
+## 许可
+
+[MIT](LICENSE)
