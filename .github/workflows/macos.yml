@@ -30,10 +30,10 @@ jobs:
       - name: Zip .app bundle
         run: |
           cd src-tauri/target/${{ matrix.target }}/release/bundle/macos
-          ditto -c -k --sequesterRsrc --keepParent LinuxSSH.app LinuxSSH-macOS-${{ matrix.arch }}.app.zip
+          ditto -c -k --sequesterRsrc --keepParent Telnet.app Telnet-macOS-${{ matrix.arch }}.app.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: LinuxSSH-macOS-${{ matrix.arch }}
+          name: Telnet-macOS-${{ matrix.arch }}
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.zip

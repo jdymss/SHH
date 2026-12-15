@@ -129,7 +129,7 @@ export default function TitleBar({
       )}
       <div className="tb-brand" data-tauri-drag-region>
         <img className="app-logo-img" src={logo} alt="" />
-        <span className="app-name">LinuxSSH</span>
+        <span className="app-name">Telnet</span>
       </div>
 
       <div className="tb-tabs">
