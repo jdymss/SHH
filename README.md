@@ -1,8 +1,14 @@
-# LinuxSSH
+# Telnet
 
-一款 macOS 设计风格的 SSH 远程服务器管理工具（Windows / macOS 双平台），对标 FinalShell 的核心能力：
-**上终端 + 下文件** 的经典分屏布局，配合磨砂侧栏、深色沉浸终端与克制的苹果风视觉。
-当前版本 **v0.4.5**：更新包保存目录与安装目录可选（静默更新跟随所选目录）、macOS 双架构（M 系列 / Intel）、应用内更新检查走 Rust 原生通道、目录树拖拽调宽、应用内更新静默换装（保留配置）、文件目录树侧栏、监控侧栏增强（连接 IP / 瞬时进程 Top5 / 目录空间）、设置中心、完整暗色主题、环形 CPU 监控。
+一款苹果（macOS）设计风格的远程服务器与桌面管理工具（支持 Windows x86/x64 与 macOS Apple Silicon / Intel）：
+**上终端 + 下文件** 的经典分屏布局、左上角三色交通灯苹果风格窗口、磨砂半透明侧栏、**Windows 远程桌面（RDP）一键直连**，以及 **云端账号端到端加密（E2EE）资料同步**。
+
+## 核心亮点
+
+- **纯正苹果（macOS）风格窗口**：Windows 端左上角原生质感红 / 黄 / 绿三色交通灯窗口控制（悬停图标、失焦置灰、磨砂标题栏）；macOS 端启用原生 `Overlay` 透明顶栏融合。
+- **云端账号与端到端加密同步**：支持自建轻量云端同步后端（`server/`），主机资料及可选密码 / 口令在客户端本地使用 **PBKDF2-HMAC-SHA256 + AES-256-GCM** 加密后再上传云端，服务器仅存密文，跨设备登录即可一键恢复。
+- **Windows 远程桌面（RDP）支持**：新建连接支持切换 **Linux SSH 终端** 与 **Windows 远程桌面 (RDP)**，支持指定端口或留空默认端口；Windows 端自动写入凭据并唤起 `mstsc`，macOS 端自动唤起 `Windows App`（Microsoft Remote Desktop）。
+- **SSH / SFTP 与实时监控**：多标签终端、SFTP 文件树与批量传输、CPU / 内存 / 网络 / 进程 / 目录空间实时监控。
 
 
 
@@ -31,22 +37,34 @@
 
 从 [Releases](../../releases) 下载：
 
-**Windows（10/11 x64）**
+**Windows（10/11，支持 64 位 x64 与 32 位 x86）**
 
-- `LinuxSSH_x.x.x_x64-setup.exe`：安装包（开始菜单快捷方式 + 卸载项）
-- `linuxssh.exe`：绿色单文件版，双击即用
+- `Telnet_x.x.x_x64-setup.exe` / `Telnet_x.x.x_x86-setup.exe`：安装版（开始菜单快捷方式 + 卸载项）
+- `Telnet-Windows-x64-portable.zip` / `Telnet-Windows-x86-portable.zip`：绿色便携版（解压即用 `Telnet.exe`，无需安装）
 
 WebView2 运行时 Win11 自带、Win10 通常随 Edge 已安装，缺失时安装包会联网补装。
 未签名二进制可能触发 SmartScreen 提示（更多信息 → 仍要运行）。
 
-**macOS（11+，Apple Silicon / Intel）**
+**macOS（11+，Apple Silicon M 系列 / Intel）**
 
-- `LinuxSSH_x.x.x_aarch64.dmg` / `LinuxSSH_x.x.x_x64.dmg`：安装版，拖入 Applications
-- `LinuxSSH-macOS-arm64.app.zip` / `LinuxSSH-macOS-x64.app.zip`：绿色版，解压即用
-- 芯片不确定：左上角  →「关于本机」，M 开头选 aarch64，Intel 选 x64
+- `Telnet_x.x.x_aarch64.dmg` / `Telnet_x.x.x_x64.dmg`：安装版，拖入 Applications
+- `Telnet-macOS-arm64.app.zip` / `Telnet-macOS-x64.app.zip`：绿色版，解压即用
+- 芯片不确定：左上角  →「关于本机」，M 开头选 `aarch64 / arm64`，Intel 选 `x64`
 
-未签名包首次打开会被 Gatekeeper 拦截：右键图标 →「打开」→ 再点「打开」；或终端执行 `xattr -cr /Applications/LinuxSSH.app`。
-macOS 专属适配：窗口磨砂 vibrancy、Cmd+C / Cmd+V 复制粘贴、密码存 macOS 钥匙串。
+未签名包首次打开会被 Gatekeeper 拦截：右键图标 →「打开」→ 再点「打开」；或终端执行 `xattr -cr /Applications/Telnet.app`。
+macOS 专属适配：原生 Overlay 标题栏、窗口磨砂 vibrancy、Cmd+C / Cmd+V 复制粘贴、密码存 macOS 钥匙串。
+
+## 云端同步后端部署（可选）
+
+项目内置轻量云端同步服务端（位于 `server/`，基于 FastAPI + SQLite + Argon2id + 双令牌架构）：
+
+```bash
+cd server
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env   # 请修改 .env 中的 LINUXSSH_JWT_SECRET 为随机强密钥
+.venv/bin/uvicorn app:app --host 0.0.0.0 --port 18720
+```
 
 覆盖升级不影响连接、凭据与界面偏好；也可在应用内「设置 → 更新」检查新版本（应用内下载 + 静默换装，不跳浏览器）。
 更新包保存目录与安装目录均可在设置中指定：安装包下载后保留在所选目录、不自动删除；静默更新默认跟随当前安装位置，也可装进新目录（旧版从原位置卸载）。
