@@ -235,11 +235,11 @@ async fn sftp_upload(state: State<'_, AppState>, session_id: String, local: Stri
 #[tauri::command]
 async fn check_update() -> Result<Value, String> {
     let resp = reqwest::Client::builder()
-        .user_agent("LinuxSSH-update-check")
+        .user_agent("Telnet-update-check")
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?
-        .get("https://api.github.com/repos/majorOUC/LinuxSSH/releases/latest")
+        .get("https://api.github.com/repos/jdymss/SHH/releases/latest")
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -248,11 +248,19 @@ async fn check_update() -> Result<Value, String> {
         return Err(format!("HTTP {}", resp.status()));
     }
     let j: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let setup = j["assets"]
-        .as_array()
+    let prefer_suffix = if cfg!(target_arch = "x86") {
+        "x86-setup.exe"
+    } else {
+        "x64-setup.exe"
+    };
+    let assets = j["assets"].as_array();
+    let setup = assets
         .and_then(|a| {
             a.iter()
-                .find(|x| x["name"].as_str().map(|n| n.ends_with("setup.exe")).unwrap_or(false))
+                .find(|x| x["name"].as_str().map(|n| n.ends_with(prefer_suffix)).unwrap_or(false))
+                .or_else(|| {
+                    a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with("setup.exe")).unwrap_or(false))
+                })
         })
         .and_then(|x| x["browser_download_url"].as_str())
         .map(|s| s.to_string());
