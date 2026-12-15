@@ -55,12 +55,15 @@ jobs:
         run: |
           cd src-tauri/target/${{ matrix.target }}/release/bundle/macos
           ditto -c -k --sequesterRsrc --keepParent Telnet.app Telnet-macOS-${{ matrix.arch }}.app.zip
+      - name: Collect macOS artifacts
+        run: |
+          mkdir -p out
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg out/
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.zip out/
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos-${{ matrix.arch }}
-          path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.zip
+          path: out/*
 
   publish-release:
     needs: [build-windows, build-macos]
@@ -77,4 +80,4 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: "Telnet ${{ inputs.tag || github.ref_name }}"
           generate_release_notes: true
-          files: dist-artifacts/*
+          files: dist-artifacts/**/*
