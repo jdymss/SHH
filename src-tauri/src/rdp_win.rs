@@ -5,14 +5,13 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::mpsc;
 use tauri::{AppHandle, Manager};
-use windows::core::{w, BSTR, GUID, HRESULT, PCWSTR};
+use windows::core::{w, BSTR, GUID, HRESULT, PCWSTR, VARIANT};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CoInitializeEx, IDispatch, COINIT_APARTMENTTHREADED, DISPATCH_METHOD, DISPATCH_PROPERTYGET,
     DISPATCH_PROPERTYPUT, DISPPARAMS,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, MoveWindow, ShowWindow, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
     WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
