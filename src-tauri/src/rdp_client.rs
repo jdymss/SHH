@@ -121,10 +121,59 @@ impl io::Write for TimeoutTcpStream {
     }
 }
 
-type UpgradedFramed = ironrdp_blocking::Framed<rustls::StreamOwned<rustls::ClientConnection, TimeoutTcpStream>>;
+enum RdpStream {
+    Plain(TimeoutTcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TimeoutTcpStream>>),
+}
+
+impl RdpStream {
+    fn set_read_timeout(&mut self, timeout: Option<Duration>) {
+        match self {
+            RdpStream::Plain(s) => {
+                let _ = s.stream.set_read_timeout(timeout);
+            }
+            RdpStream::Tls(s) => {
+                let _ = s.get_mut().stream.set_read_timeout(timeout);
+            }
+        }
+    }
+}
+
+impl Read for RdpStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            RdpStream::Plain(s) => s.read(buf),
+            RdpStream::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl io::Write for RdpStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            RdpStream::Plain(s) => s.write(buf),
+            RdpStream::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            RdpStream::Plain(s) => s.flush(),
+            RdpStream::Tls(s) => s.flush(),
+        }
+    }
+}
+
+type UpgradedFramed = ironrdp_blocking::Framed<RdpStream>;
 
 #[allow(deprecated)]
-fn build_connector_config(host: &Host, password: String, width: u16, height: u16) -> connector::Config {
+fn build_connector_config(
+    host: &Host,
+    password: String,
+    width: u16,
+    height: u16,
+    standard_only: bool,
+) -> connector::Config {
     let (domain, username) = if let Some((d, u)) = host.username.split_once('\\') {
         (Some(d.to_string()), u.to_string())
     } else {
@@ -134,8 +183,8 @@ fn build_connector_config(host: &Host, password: String, width: u16, height: u16
     connector::Config {
         credentials: Credentials::UsernamePassword { username, password },
         domain,
-        enable_tls: true,
-        enable_credssp: true,
+        enable_tls: !standard_only,
+        enable_credssp: !standard_only,
         enable_standard_rdp_security: true,
         keyboard_type: KeyboardType::IBM_ENHANCED,
         keyboard_subtype: 0,
@@ -227,36 +276,49 @@ fn tls_upgrade(
     Ok((tls_stream, pub_key))
 }
 
-fn connect_rdp_sync(
+fn try_connect_rdp(
     host: &Host,
     password: String,
     width: u16,
     height: u16,
-) -> Result<(ConnectionResult, UpgradedFramed), String> {
+    standard_only: bool,
+) -> Result<(ConnectionResult, UpgradedFramed), (String, bool)> {
     let port = if host.port == 0 { 3389 } else { host.port };
     let addr = (host.host.as_str(), port)
         .to_socket_addrs()
-        .map_err(|e| format!("解析主机地址失败: {e}"))?
+        .map_err(|e| (format!("解析主机地址失败: {e}"), false))?
         .next()
-        .ok_or_else(|| "无法解析主机 IP 地址".to_string())?;
+        .ok_or_else(|| ("无法解析主机 IP 地址".to_string(), false))?;
 
     let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10))
-        .map_err(|e| format!("连接远程桌面端口失败: {e}"))?;
+        .map_err(|e| (format!("连接远程桌面端口失败: {e}"), false))?;
     tcp.set_read_timeout(Some(Duration::from_secs(8)))
-        .map_err(|e| format!("设置套接字超时失败: {e}"))?;
-    let client_addr = tcp.local_addr().map_err(|e| e.to_string())?;
+        .map_err(|e| (format!("设置套接字超时失败: {e}"), false))?;
+    let client_addr = tcp.local_addr().map_err(|e| (e.to_string(), false))?;
 
-    let cfg = build_connector_config(host, password, width.max(640), height.max(480));
+    let cfg = build_connector_config(host, password, width.max(640), height.max(480), standard_only);
     let mut framed = ironrdp_blocking::Framed::new(tcp);
     let mut connector = connector::ClientConnector::new(cfg, client_addr);
 
-    let should_upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector)
-        .map_err(|e| format!("RDP 握手失败: {e}"))?;
+    let should_upgrade = match ironrdp_blocking::connect_begin(&mut framed, &mut connector) {
+        Ok(u) => u,
+        Err(e) => {
+            let msg = format!("{e}");
+            let need_fallback = !standard_only && msg.contains("Standard RDP Security");
+            return Err((format!("RDP 握手失败: {msg}"), need_fallback));
+        }
+    };
 
     let initial_stream = framed.into_inner_no_leftover();
-    let (upgraded_stream, server_pub_key) = tls_upgrade(initial_stream, &host.host)?;
+    let (rdp_stream, server_pub_key) = if standard_only {
+        (RdpStream::Plain(TimeoutTcpStream::new(initial_stream)), Vec::new())
+    } else {
+        let (tls, pk) = tls_upgrade(initial_stream, &host.host).map_err(|e| (e, false))?;
+        (RdpStream::Tls(Box::new(tls)), pk)
+    };
+
     let upgraded = ironrdp_blocking::mark_as_upgraded(should_upgrade, &mut connector);
-    let mut upgraded_framed = ironrdp_blocking::Framed::new(upgraded_stream);
+    let mut upgraded_framed = ironrdp_blocking::Framed::new(rdp_stream);
 
     let mut network_client = ReqwestNetworkClient;
     let res = ironrdp_blocking::connect_finalize(
@@ -269,17 +331,28 @@ fn connect_rdp_sync(
         None,
     )
     .and_then(connector::ConnectionOutcome::into_connected)
-    .map_err(|e| format!("RDP 身份认证或协商失败: {e}"))?;
+    .map_err(|e| (format!("RDP 身份认证或协商失败: {e}"), false))?;
 
     // 进入交互阶段后改用短超时，以便及时轮询前端键鼠输入队列
-    let _ = upgraded_framed
+    upgraded_framed
         .get_inner_mut()
         .0
-        .get_mut()
-        .stream
         .set_read_timeout(Some(Duration::from_millis(16)));
 
     Ok((res, upgraded_framed))
+}
+
+fn connect_rdp_sync(
+    host: &Host,
+    password: String,
+    width: u16,
+    height: u16,
+) -> Result<(ConnectionResult, UpgradedFramed), String> {
+    match try_connect_rdp(host, password.clone(), width, height, false) {
+        Ok(ok) => Ok(ok),
+        Err((_, true)) => try_connect_rdp(host, password, width, height, true).map_err(|(e, _)| e),
+        Err((e, false)) => Err(e),
+    }
 }
 
 fn emit_dirty_rect(
