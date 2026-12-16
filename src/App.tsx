@@ -11,6 +11,7 @@ import ConnectDialog from "./components/ConnectDialog";
 import SshConfigEditor from "./components/SshConfigEditor";
 import Settings from "./components/Settings";
 import CloudModal from "./components/CloudModal";
+import RdpArea from "./components/RdpArea";
 import { useStore } from "./store";
 import * as api from "./api";
 import { b64ToBytes, terminals } from "./util";
@@ -24,7 +25,8 @@ import type {
 } from "./types";
 
 export default function App() {
-  const { sessions, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, openDialog, view, sidebarWidth, setSidebarWidth, hosts, connect } = useStore();
+  const { sessions, activeId, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, openDialog, view, sidebarWidth, setSidebarWidth, hosts, connect } = useStore();
+  const activeSession = sessions.find((s) => s.id === activeId) ?? null;
   const mainRef = useRef<HTMLDivElement>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
@@ -101,7 +103,7 @@ export default function App() {
   useEffect(() => {
     const desired = new Map<string, string>();
     for (const s of useStore.getState().sessions) {
-      if (s.connected && !desired.has(s.hostId)) desired.set(s.hostId, s.id);
+      if (s.connected && s.kind !== "rdp" && !desired.has(s.hostId)) desired.set(s.hostId, s.id);
     }
     const wanted = new Set(desired.values());
     const cur = monitoredRef.current;
@@ -165,7 +167,7 @@ export default function App() {
         onOpenCloud={() => setCloudOpen(true)}
       />
       <div className="body">
-        {sessions.length > 0 && (
+        {sessions.length > 0 && activeSession?.kind !== "rdp" && (
           <>
             <Sidebar />
             <div
@@ -178,23 +180,27 @@ export default function App() {
         )}
         <div className="main" ref={mainRef}>
           {sessions.length > 0 ? (
-            <>
-              <div
-                className="split-view"
-                style={{ display: view === "terminal" ? "flex" : "none" }}
-              >
-                <div className="term-region" style={{ height: `${split}%` }}>
-                  <TerminalArea />
+            activeSession?.kind === "rdp" ? (
+              <RdpArea session={activeSession} />
+            ) : (
+              <>
+                <div
+                  className="split-view"
+                  style={{ display: view === "terminal" ? "flex" : "none" }}
+                >
+                  <div className="term-region" style={{ height: `${split}%` }}>
+                    <TerminalArea />
+                  </div>
+                  <div className="divider" onMouseDown={startDrag}>
+                    <div className="divider-grip" />
+                  </div>
+                  <div className="files-region">
+                    <FilePanel />
+                  </div>
                 </div>
-                <div className="divider" onMouseDown={startDrag}>
-                  <div className="divider-grip" />
-                </div>
-                <div className="files-region">
-                  <FilePanel />
-                </div>
-              </div>
-              {view === "monitor" && <MonitorPanel />}
-            </>
+                {view === "monitor" && <MonitorPanel />}
+              </>
+            )
           ) : (
             <div className="welcome">
               <img className="welcome-logo-img" src={logo} alt="Telnet" />

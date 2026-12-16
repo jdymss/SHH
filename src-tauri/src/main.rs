@@ -4,6 +4,7 @@ mod cloud;
 mod hosts;
 mod monitor;
 mod rdp;
+mod rdp_client;
 mod ssh;
 mod sshconfig;
 
@@ -18,6 +19,7 @@ use tokio::sync::oneshot;
 #[derive(Default)]
 struct AppState {
     sessions: Mutex<HashMap<String, SessionHandle>>,
+    rdp_sessions: Mutex<HashMap<String, rdp_client::RdpSessionHandle>>,
 }
 
 fn tx_for(state: &State<'_, AppState>, sid: &str) -> Result<std::sync::mpsc::Sender<Cmd>, String> {
@@ -337,6 +339,84 @@ async fn launch_rdp(host_id: String, password: Option<String>) -> Result<String,
 }
 
 #[tauri::command]
+async fn connect_rdp_builtin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    host_id: String,
+    password: Option<String>,
+    width: u16,
+    height: u16,
+) -> Result<Value, String> {
+    let host = hosts::load_hosts()
+        .into_iter()
+        .find(|h| h.id == host_id)
+        .ok_or("主机不存在")?;
+    if host.protocol != "rdp" {
+        return Err("该主机不是 Windows 远程桌面（RDP）连接".into());
+    }
+    let provided = password.filter(|p| !p.is_empty());
+    if let Some(p) = &provided {
+        if host.save_password {
+            let _ = hosts::set_secret(&host.id, p);
+        }
+    }
+    let secret = provided.or_else(|| hosts::get_secret(&host_id)).unwrap_or_default();
+    if secret.is_empty() {
+        return Err("请输入远程桌面密码".into());
+    }
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let sid = session_id.clone();
+    let hid = host.id.clone();
+    let title = host.name.clone();
+    let app_c = app.clone();
+    let h = host.clone();
+    let (tx, dw, dh) = tauri::async_runtime::spawn_blocking(move || {
+        rdp_client::spawn_rdp_session(app_c, sid, h, secret, width, height)
+    })
+    .await
+    .map_err(|e| format!("RDP 启动任务异常: {e}"))??;
+
+    state.rdp_sessions.lock().unwrap().insert(
+        session_id.clone(),
+        rdp_client::RdpSessionHandle { tx, host_id: hid.clone() },
+    );
+
+    Ok(json!({
+        "session_id": session_id,
+        "host_id": hid,
+        "title": title,
+        "desktop_w": dw,
+        "desktop_h": dh,
+    }))
+}
+
+#[tauri::command]
+async fn rdp_input(
+    state: State<'_, AppState>,
+    session_id: String,
+    events: Vec<rdp_client::FrontendRdpInput>,
+) -> Result<(), String> {
+    let tx = state
+        .rdp_sessions
+        .lock()
+        .unwrap()
+        .get(&session_id)
+        .map(|h| h.tx.clone())
+        .ok_or_else(|| "RDP 会话不存在或已断开".to_string())?;
+    let fp: Vec<_> = events.into_iter().map(|e| e.into_fastpath()).collect();
+    tx.send(rdp_client::RdpCmd::Input(fp))
+        .map_err(|_| "RDP 会话已关闭".to_string())
+}
+
+#[tauri::command]
+async fn rdp_disconnect(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    if let Some(h) = state.rdp_sessions.lock().unwrap().remove(&session_id) {
+        let _ = h.tx.send(rdp_client::RdpCmd::Disconnect);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn cloud_status() -> Result<Value, String> {
     Ok(cloud::get_status())
 }
@@ -418,6 +498,9 @@ fn main() {
             install_update,
             check_update,
             launch_rdp,
+            connect_rdp_builtin,
+            rdp_input,
+            rdp_disconnect,
             cloud_status,
             cloud_login,
             cloud_register,

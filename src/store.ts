@@ -156,13 +156,48 @@ export const useStore = create<Store>((set, get) => ({
   async connect(hostId, password, reuse = true) {
     const host = get().hosts.find((h) => h.id === hostId);
     if (host?.protocol === "rdp") {
+      if (host.rdp_mode === "external") {
+        try {
+          const msg = await api.launchRdp(hostId, password);
+          set({ dialog: null });
+          get().showToast(msg);
+          return true;
+        } catch (e) {
+          get().showToast(String(e));
+          return false;
+        }
+      }
+      const existingRdp = get().sessions.find((x) => x.hostId === hostId && x.connected && x.kind === "rdp");
+      if (reuse && existingRdp && !password) {
+        set({ activeId: existingRdp.id, dialog: null });
+        return true;
+      }
       try {
-        const msg = await api.launchRdp(hostId, password);
-        set({ dialog: null });
-        get().showToast(msg);
+        const w = Math.max(1024, Math.min(2560, Math.round(window.innerWidth - 260)));
+        const h = Math.max(720, Math.min(1600, Math.round(window.innerHeight - 110)));
+        const r = await api.connectRdpBuiltin(hostId, password, w, h);
+        const session: SessionInfo = {
+          id: r.session_id,
+          hostId: r.host_id,
+          title: r.title,
+          latency: 0,
+          connected: true,
+          kind: "rdp",
+          desktopW: r.desktop_w,
+          desktopH: r.desktop_h,
+        };
+        set((s) => ({
+          sessions: [...s.sessions, session],
+          activeId: session.id,
+          dialog: null,
+        }));
         return true;
       } catch (e) {
-        get().showToast(String(e));
+        const msg = String(e);
+        get().showToast(msg);
+        if (/密码|认证|CredSSP|NLA|logon/i.test(msg)) {
+          set({ dialog: { mode: "auth", host } });
+        }
         return false;
       }
     }
@@ -202,7 +237,12 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async closeSession(sid) {
-    await api.disconnect(sid).catch(() => {});
+    const target = get().sessions.find((x) => x.id === sid);
+    if (target?.kind === "rdp") {
+      await api.rdpDisconnect(sid).catch(() => {});
+    } else {
+      await api.disconnect(sid).catch(() => {});
+    }
     set((s) => {
       const sess = s.sessions.find((x) => x.id === sid);
       const sessions = s.sessions.filter((x) => x.id !== sid);

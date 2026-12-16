@@ -9,6 +9,7 @@ const EMPTY: Host = {
   name: "",
   group: "默认分组",
   protocol: "ssh",
+  rdp_mode: "builtin",
   host: "",
   port: 22,
   username: "root",
@@ -254,6 +255,27 @@ export default function ConnectDialog() {
                 {[...new Set(hosts.map((h) => h.group))].map((g) => <option key={g} value={g} />)}
               </datalist>
             </label>
+            {(form.protocol ?? "ssh") === "rdp" && (
+              <label className="field span2">
+                <span>打开方式</span>
+                <div className="seg">
+                  <button
+                    type="button"
+                    className={(form.rdp_mode ?? "builtin") === "builtin" ? "seg-on" : ""}
+                    onClick={() => set("rdp_mode", "builtin")}
+                  >
+                    软件内置（原画标签页）
+                  </button>
+                  <button
+                    type="button"
+                    className={form.rdp_mode === "external" ? "seg-on" : ""}
+                    onClick={() => set("rdp_mode", "external")}
+                  >
+                    系统原生（mstsc / Windows App）
+                  </button>
+                </div>
+              </label>
+            )}
             {(form.protocol ?? "ssh") === "ssh" && (
               <label className="field span2">
                 <span>认证方式</span>

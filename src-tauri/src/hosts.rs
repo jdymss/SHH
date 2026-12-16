@@ -9,6 +9,10 @@ fn default_protocol() -> String {
     "ssh".to_string()
 }
 
+fn default_rdp_mode() -> String {
+    "builtin".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Host {
     pub id: String,
@@ -16,6 +20,8 @@ pub struct Host {
     pub group: String,
     #[serde(default = "default_protocol")]
     pub protocol: String,
+    #[serde(default = "default_rdp_mode")]
+    pub rdp_mode: String,
     pub host: String,
     pub port: u16,
     pub username: String,

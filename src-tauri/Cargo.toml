@@ -1,6 +1,6 @@
 [package]
 name = "linuxssh"
-version = "0.4.11"
+version = "0.4.12"
 description = "A clean, macOS-style SSH client for Windows"
 edition = "2021"
 
@@ -23,6 +23,13 @@ aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", features = ["hmac"] }
 sha2 = "0.10"
 rand = "0.8"
+ironrdp = { version = "0.18", features = ["session", "connector", "graphics", "input"] }
+ironrdp-blocking = "0.13"
+ironrdp-tls = { version = "0.3", features = ["rustls-verifier"] }
+ironrdp-pdu = "0.11"
+sspi = { version = "0.24", features = ["network_client"] }
+tokio-rustls = "0.26"
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
 [profile.dev]
 opt-level = 1

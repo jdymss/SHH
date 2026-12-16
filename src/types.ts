@@ -3,6 +3,7 @@ export interface Host {
   name: string;
   group: string;
   protocol?: "ssh" | "rdp";
+  rdp_mode?: "builtin" | "external";
   host: string;
   port: number;
   username: string;
@@ -17,6 +18,9 @@ export interface SessionInfo {
   title: string;
   latency: number;
   connected: boolean;
+  kind?: "ssh" | "rdp";
+  desktopW?: number;
+  desktopH?: number;
 }
 
 export interface FileEntry {
@@ -140,6 +144,35 @@ export interface CloudPullResult {
   added_hosts: number;
   secret_count: number;
 }
+
+export interface RdpConnectResult {
+  session_id: string;
+  host_id: string;
+  title: string;
+  desktop_w: number;
+  desktop_h: number;
+}
+
+export interface RdpFramePayload {
+  session_id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  desktop_w: number;
+  desktop_h: number;
+  data: string;
+}
+
+export interface RdpClosedPayload {
+  session_id: string;
+  reason: string;
+}
+
+export type RdpInputEvent =
+  | { kind: "mouse"; x: number; y: number; flags: number; wheel: number }
+  | { kind: "key"; scancode: number; down: boolean; extended: boolean }
+  | { kind: "unicode"; code: number; down: boolean };
 
 export interface MonitorStatsPayload {
   session_id: string;
