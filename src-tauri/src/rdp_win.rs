@@ -155,20 +155,24 @@ unsafe fn create_native_inner(
     atl_init();
 
     let parent = HWND(parent_isize as *mut c_void);
-    let prog_ids = [
-        "MsRdpClient9NotSafeForScripting.MsRdpClient9NotSafeForScripting",
-        "MsRdpClient8NotSafeForScripting.MsRdpClient8NotSafeForScripting",
-        "MsRdpClient7NotSafeForScripting.MsRdpClient7NotSafeForScripting",
+    let clsids = [
+        "{8B918B82-7985-4C24-89DF-C33AD2BBFBCD}", // MsRdpClient9NotSafeForScripting
+        "{A3BC03A0-041D-42E3-AD22-882B7865C9C5}", // MsRdpClient8NotSafeForScripting
+        "{54D38BF7-B1EF-4479-9674-1BD6EA465258}", // MsRdpClient7NotSafeForScripting
+        "{7584c670-2274-4efb-b00b-d6aaba6d3850}", // MsRdpClient2NotSafeForScripting
         "MsTscAx.MsTscAx",
     ];
 
-    let mut child_hwnd = HWND(ptr::null_mut());
-    for pid in prog_ids {
-        let wpid = str_to_wide(pid);
-        if let Ok(h) = CreateWindowExW(
+    use windows::core::Interface as _;
+    let mut chosen: Option<(HWND, IDispatch)> = None;
+    let mut last_err = String::from("未找到可用的系统远程桌面 ActiveX 控件");
+
+    for clsid in clsids {
+        let wclsid = str_to_wide(clsid);
+        let Ok(h) = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("AtlAxWin"),
-            PCWSTR(wpid.as_ptr()),
+            PCWSTR(wclsid.as_ptr()),
             WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
             x,
             y,
@@ -178,30 +182,35 @@ unsafe fn create_native_inner(
             None,
             None,
             None,
-        ) {
-            if !h.0.is_null() {
-                child_hwnd = h;
-                break;
-            }
+        ) else {
+            continue;
+        };
+        if h.0.is_null() {
+            continue;
         }
+
+        let mut raw_unk: *mut c_void = ptr::null_mut();
+        let hr = atl_get_ctrl(h, &mut raw_unk);
+        if hr.is_err() || raw_unk.is_null() {
+            last_err = format!("获取控件 {clsid} 接口失败: {:?}", hr);
+            let _ = DestroyWindow(h);
+            continue;
+        }
+        let unk = windows::core::IUnknown::from_raw(raw_unk);
+        let Ok(disp) = unk.cast::<IDispatch>() else {
+            let _ = DestroyWindow(h);
+            continue;
+        };
+        if let Err(e) = get_dispid(&disp, "Server") {
+            last_err = e;
+            let _ = DestroyWindow(h);
+            continue;
+        }
+        chosen = Some((h, disp));
+        break;
     }
 
-    if child_hwnd.0.is_null() {
-        return Err("初始化系统远程桌面 ActiveX 控件失败".to_string());
-    }
-
-    let mut raw_unk: *mut c_void = ptr::null_mut();
-    let hr = atl_get_ctrl(child_hwnd, &mut raw_unk);
-    if hr.is_err() || raw_unk.is_null() {
-        let _ = DestroyWindow(child_hwnd);
-        return Err(format!("获取远程桌面控件接口失败: {:?}", hr));
-    }
-    use windows::core::Interface as _;
-    let unk = windows::core::IUnknown::from_raw(raw_unk);
-    let disp: IDispatch = unk.cast().map_err(|e| {
-        let _ = DestroyWindow(child_hwnd);
-        format!("获取 IDispatch 接口失败: {e}")
-    })?;
+    let (child_hwnd, disp) = chosen.ok_or(last_err)?;
 
     let (domain, user) = match host.username.split_once('\\') {
         Some((d, u)) => (Some(d), u),
