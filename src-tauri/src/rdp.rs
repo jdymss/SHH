@@ -64,7 +64,18 @@ pub fn launch_rdp(host_id: &str, password: Option<String>) -> Result<String, Str
                 ])
                 .output();
         }
-        std::process::Command::new("mstsc")
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let candidates = [
+            format!("{windir}\\System64\\mstsc.exe"),
+            format!("{windir}\\Sysnative\\mstsc.exe"),
+            format!("{windir}\\System32\\mstsc.exe"),
+        ];
+        let mstsc_bin = candidates
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .unwrap_or_else(|| "mstsc".to_string());
+
+        std::process::Command::new(mstsc_bin)
             .arg(&rdp_path)
             .spawn()
             .map_err(|e| format!("启动 Windows 远程桌面 (mstsc) 失败: {e}"))?;
