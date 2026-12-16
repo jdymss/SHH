@@ -173,9 +173,12 @@ export const useStore = create<Store>((set, get) => ({
         return true;
       }
       try {
-        const w = Math.max(1024, Math.min(2560, Math.round(window.innerWidth - 260)));
-        const h = Math.max(720, Math.min(1600, Math.round(window.innerHeight - 110)));
-        const r = await api.connectRdpBuiltin(hostId, password, w, h);
+        const dpr = window.devicePixelRatio || 1;
+        const x = 0;
+        const y = Math.round(74 * dpr);
+        const w = Math.max(800, Math.min(3840, Math.round(window.innerWidth * dpr)));
+        const h = Math.max(600, Math.min(2160, Math.round((window.innerHeight - 98) * dpr)));
+        const r = await api.connectRdpBuiltin(hostId, password, x, y, w, h);
         const session: SessionInfo = {
           id: r.session_id,
           hostId: r.host_id,
@@ -183,6 +186,7 @@ export const useStore = create<Store>((set, get) => ({
           latency: 0,
           connected: true,
           kind: "rdp",
+          nativeWin: Boolean(r.native_win),
           desktopW: r.desktop_w,
           desktopH: r.desktop_h,
         };
@@ -194,17 +198,6 @@ export const useStore = create<Store>((set, get) => ({
         return true;
       } catch (e) {
         const msg = String(e);
-        if (/Standard RDP|内置引擎暂不支持|read frame by hint/i.test(msg)) {
-          get().showToast("该服务器仅支持传统 RDP 协议，已自动切换为系统原生远程桌面打开");
-          try {
-            await api.launchRdp(hostId, password);
-            set({ dialog: null });
-            return true;
-          } catch (e2) {
-            get().showToast(String(e2));
-            return false;
-          }
-        }
         get().showToast(msg);
         if (/logon|CredSSP|invalid.*password|密码不正确|请输入远程桌面密码/i.test(msg)) {
           set({ dialog: { mode: "auth", host } });

@@ -19,6 +19,7 @@ export interface SessionInfo {
   latency: number;
   connected: boolean;
   kind?: "ssh" | "rdp";
+  nativeWin?: boolean;
   desktopW?: number;
   desktopH?: number;
 }
@@ -151,6 +152,7 @@ export interface RdpConnectResult {
   title: string;
   desktop_w: number;
   desktop_h: number;
+  native_win?: boolean;
 }
 
 export interface RdpFramePayload {

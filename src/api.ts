@@ -58,8 +58,23 @@ export const monitorStop = (sessionId: string) => invoke<void>("monitor_stop", {
 export const launchRdp = (hostId: string, password?: string) =>
   invoke<string>("launch_rdp", { hostId, password: password ?? null });
 
-export const connectRdpBuiltin = (hostId: string, password: string | undefined, width: number, height: number) =>
-  invoke<RdpConnectResult>("connect_rdp_builtin", { hostId, password: password ?? null, width, height });
+export const connectRdpBuiltin = (
+  hostId: string,
+  password: string | undefined,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+) => invoke<RdpConnectResult>("connect_rdp_builtin", { hostId, password: password ?? null, x, y, width, height });
+
+export const rdpNativeBounds = (
+  sessionId: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  visible: boolean
+) => invoke<void>("rdp_native_bounds", { sessionId, x, y, width, height, visible });
 
 export const rdpInput = (sessionId: string, events: RdpInputEvent[]) =>
   invoke<void>("rdp_input", { sessionId, events });

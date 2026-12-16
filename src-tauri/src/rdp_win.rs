@@ -1,0 +1,273 @@
+//! Windows 原生远程桌面控件（mstscax.dll / AtlAxWin）内嵌宿主模块（同 RDCMan.exe 内核）
+
+use crate::hosts::Host;
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::mpsc;
+use tauri::{AppHandle, Manager};
+use windows::core::{w, BSTR, GUID, HRESULT, PCWSTR};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Com::{
+    CoInitializeEx, IDispatch, COINIT_APARTMENTTHREADED, DISPATCH_METHOD, DISPATCH_PROPERTYGET,
+    DISPATCH_PROPERTYPUT, DISPPARAMS,
+};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, MoveWindow, ShowWindow, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
+    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
+};
+
+const DISPID_PROPERTYPUT: i32 = -3;
+
+pub struct NativeRdpHandle {
+    pub hwnd: isize,
+    pub disp_ptr: isize,
+    pub host_id: String,
+}
+
+unsafe fn str_to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe fn get_dispid(disp: &IDispatch, name: &str) -> Result<i32, String> {
+    let wname = str_to_wide(name);
+    let pcw = PCWSTR(wname.as_ptr());
+    let mut dispid: i32 = 0;
+    disp.GetIDsOfNames(&GUID::zeroed(), &pcw, 1, 0x0409, &mut dispid)
+        .map_err(|e| format!("查找 COM 属性 {name} 失败: {e}"))?;
+    Ok(dispid)
+}
+
+unsafe fn disp_put(disp: &IDispatch, name: &str, mut val: VARIANT) -> Result<(), String> {
+    let dispid = get_dispid(disp, name)?;
+    let mut named_arg = DISPID_PROPERTYPUT;
+    let params = DISPPARAMS {
+        rgvarg: &mut val,
+        rgdispidNamedArgs: &mut named_arg,
+        cArgs: 1,
+        cNamedArgs: 1,
+    };
+    disp.Invoke(
+        dispid,
+        &GUID::zeroed(),
+        0x0409,
+        DISPATCH_PROPERTYPUT,
+        &params,
+        None,
+        None,
+        None,
+    )
+    .map_err(|e| format!("设置 COM 属性 {name} 失败: {e}"))
+}
+
+unsafe fn disp_get_dispatch(disp: &IDispatch, name: &str) -> Result<IDispatch, String> {
+    let dispid = get_dispid(disp, name)?;
+    let params = DISPPARAMS::default();
+    let mut res = VARIANT::default();
+    disp.Invoke(
+        dispid,
+        &GUID::zeroed(),
+        0x0409,
+        DISPATCH_PROPERTYGET,
+        &params,
+        Some(&mut res),
+        None,
+        None,
+    )
+    .map_err(|e| format!("读取 COM 属性 {name} 失败: {e}"))?;
+    IDispatch::try_from(&res).map_err(|e| format!("转换 COM 对象 {name} 失败: {e}"))
+}
+
+unsafe fn disp_call_empty(disp: &IDispatch, name: &str) -> Result<(), String> {
+    let dispid = get_dispid(disp, name)?;
+    let params = DISPPARAMS::default();
+    disp.Invoke(
+        dispid,
+        &GUID::zeroed(),
+        0x0409,
+        DISPATCH_METHOD,
+        &params,
+        None,
+        None,
+        None,
+    )
+    .map_err(|e| format!("调用 COM 方法 {name} 失败: {e}"))
+}
+
+type AtlAxWinInitFn = unsafe extern "system" fn() -> i32;
+type AtlAxGetControlFn = unsafe extern "system" fn(HWND, *mut *mut c_void) -> HRESULT;
+
+pub fn spawn_native_rdp(
+    app: &AppHandle,
+    host: Host,
+    password: String,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<NativeRdpHandle, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    let parent_hwnd = win.hwnd().map_err(|e| format!("获取主窗口句柄失败: {e}"))?;
+    let parent_isize = parent_hwnd.0 as isize;
+    let host_id = host.id.clone();
+
+    let (tx, rx) = mpsc::channel::<Result<(isize, isize), String>>();
+
+    app.run_on_main_thread(move || {
+        let res = unsafe { create_native_inner(parent_isize, &host, &password, x, y, width, height) };
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("调度主线程创建原生 RDP 失败: {e}"))?;
+
+    let (hwnd, disp_ptr) = rx
+        .recv()
+        .map_err(|_| "主线程创建原生 RDP 无响应".to_string())??;
+
+    Ok(NativeRdpHandle {
+        hwnd,
+        disp_ptr,
+        host_id,
+    })
+}
+
+unsafe fn create_native_inner(
+    parent_isize: isize,
+    host: &Host,
+    password: &str,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<(isize, isize), String> {
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+
+    let atl = LoadLibraryW(w!("atl.dll"))
+        .map_err(|e| format!("加载系统 atl.dll 失败: {e}"))?;
+    let init_proc = GetProcAddress(atl, windows::core::s!("AtlAxWinInit"))
+        .ok_or_else(|| "未找到 AtlAxWinInit".to_string())?;
+    let get_ctrl_proc = GetProcAddress(atl, windows::core::s!("AtlAxGetControl"))
+        .ok_or_else(|| "未找到 AtlAxGetControl".to_string())?;
+
+    let atl_init: AtlAxWinInitFn = std::mem::transmute(init_proc);
+    let atl_get_ctrl: AtlAxGetControlFn = std::mem::transmute(get_ctrl_proc);
+    atl_init();
+
+    let parent = HWND(parent_isize as *mut c_void);
+    let prog_ids = [
+        "MsRdpClient9NotSafeForScripting.MsRdpClient9NotSafeForScripting",
+        "MsRdpClient8NotSafeForScripting.MsRdpClient8NotSafeForScripting",
+        "MsRdpClient7NotSafeForScripting.MsRdpClient7NotSafeForScripting",
+        "MsTscAx.MsTscAx",
+    ];
+
+    let mut child_hwnd = HWND(ptr::null_mut());
+    for pid in prog_ids {
+        let wpid = str_to_wide(pid);
+        if let Ok(h) = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("AtlAxWin"),
+            PCWSTR(wpid.as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+            x,
+            y,
+            width.max(320),
+            height.max(240),
+            parent,
+            None,
+            None,
+            None,
+        ) {
+            if !h.0.is_null() {
+                child_hwnd = h;
+                break;
+            }
+        }
+    }
+
+    if child_hwnd.0.is_null() {
+        return Err("初始化系统远程桌面 ActiveX 控件失败".to_string());
+    }
+
+    let mut raw_unk: *mut c_void = ptr::null_mut();
+    let hr = atl_get_ctrl(child_hwnd, &mut raw_unk);
+    if hr.is_err() || raw_unk.is_null() {
+        let _ = DestroyWindow(child_hwnd);
+        return Err(format!("获取远程桌面控件接口失败: {:?}", hr));
+    }
+    use windows::core::Interface as _;
+    let unk = windows::core::IUnknown::from_raw(raw_unk);
+    let disp: IDispatch = unk.cast().map_err(|e| {
+        let _ = DestroyWindow(child_hwnd);
+        format!("获取 IDispatch 接口失败: {e}")
+    })?;
+
+    let (domain, user) = match host.username.split_once('\\') {
+        Some((d, u)) => (Some(d), u),
+        None => (None, host.username.as_str()),
+    };
+
+    disp_put(&disp, "Server", VARIANT::from(BSTR::from(host.host.as_str())))?;
+    disp_put(&disp, "UserName", VARIANT::from(BSTR::from(user)))?;
+    if let Some(d) = domain {
+        let _ = disp_put(&disp, "Domain", VARIANT::from(BSTR::from(d)));
+    }
+    disp_put(&disp, "DesktopWidth", VARIANT::from(width.max(640)))?;
+    disp_put(&disp, "DesktopHeight", VARIANT::from(height.max(480)))?;
+    let _ = disp_put(&disp, "ColorDepth", VARIANT::from(32i32));
+
+    if let Ok(adv) = disp_get_dispatch(&disp, "AdvancedSettings2") {
+        let port = if host.port == 0 { 3389 } else { i32::from(host.port) };
+        let _ = disp_put(&adv, "RDPPort", VARIANT::from(port));
+        let _ = disp_put(&adv, "EnableCredSspSupport", VARIANT::from(true));
+        let _ = disp_put(&adv, "AuthenticationLevel", VARIANT::from(0i32));
+        let _ = disp_put(&adv, "SmartSizing", VARIANT::from(true));
+        if !password.is_empty() {
+            let _ = disp_put(&adv, "ClearTextPassword", VARIANT::from(BSTR::from(password)));
+        }
+    }
+
+    disp_call_empty(&disp, "Connect").map_err(|e| {
+        let _ = DestroyWindow(child_hwnd);
+        e
+    })?;
+
+    let disp_ptr = disp.into_raw() as isize;
+    Ok((child_hwnd.0 as isize, disp_ptr))
+}
+
+pub fn set_native_rdp_bounds(
+    app: &AppHandle,
+    hwnd: isize,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    visible: bool,
+) {
+    let _ = app.run_on_main_thread(move || unsafe {
+        let h = HWND(hwnd as *mut c_void);
+        if visible {
+            let _ = MoveWindow(h, x, y, width.max(100), height.max(100), true);
+            let _ = ShowWindow(h, SW_SHOW);
+        } else {
+            let _ = ShowWindow(h, SW_HIDE);
+        }
+    });
+}
+
+pub fn close_native_rdp(app: &AppHandle, hwnd: isize, disp_ptr: isize) {
+    let _ = app.run_on_main_thread(move || unsafe {
+        if disp_ptr != 0 {
+            use windows::core::Interface as _;
+            let disp = IDispatch::from_raw(disp_ptr as *mut c_void);
+            let _ = disp_call_empty(&disp, "Disconnect");
+            drop(disp);
+        }
+        if hwnd != 0 {
+            let _ = DestroyWindow(HWND(hwnd as *mut c_void));
+        }
+    });
+}

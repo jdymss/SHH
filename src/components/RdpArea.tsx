@@ -59,14 +59,42 @@ function buttonFlag(btn: number): number {
   return 0;
 }
 
-export default function RdpArea({ session }: { session: SessionInfo }) {
+export default function RdpArea({ session, overlayOpen }: { session: SessionInfo; overlayOpen: boolean }) {
   const { closeSession, markClosed, showToast } = useStore();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: session.desktopW || 1440, h: session.desktopH || 900 });
   const [fitMode, setFitMode] = useState<"fit" | "native">("fit");
   const [closedMsg, setClosedMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!session.nativeWin) return;
+    const el = stageRef.current;
+    if (!el) return;
+
+    const syncBounds = () => {
+      const r = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const x = Math.round(r.left * dpr);
+      const y = Math.round(r.top * dpr);
+      const w = Math.max(100, Math.round(r.width * dpr));
+      const h = Math.max(100, Math.round(r.height * dpr));
+      api.rdpNativeBounds(session.id, x, y, w, h, !overlayOpen).catch(() => {});
+    };
+
+    syncBounds();
+    const ro = new ResizeObserver(syncBounds);
+    ro.observe(el);
+    window.addEventListener("resize", syncBounds);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncBounds);
+      api.rdpNativeBounds(session.id, 0, 0, 100, 100, false).catch(() => {});
+    };
+  }, [session.id, session.nativeWin, overlayOpen]);
+
+  useEffect(() => {
+    if (session.nativeWin) return;
     const un: UnlistenFn[] = [];
     let disposed = false;
 
@@ -104,7 +132,7 @@ export default function RdpArea({ session }: { session: SessionInfo }) {
       disposed = true;
       un.forEach((f) => f());
     };
-  }, [session.id, markClosed]);
+  }, [session.id, session.nativeWin, markClosed]);
 
   const sendInput = (events: RdpInputEvent[]) => {
     if (!session.connected) return;
@@ -177,18 +205,22 @@ export default function RdpArea({ session }: { session: SessionInfo }) {
           {session.title} · {size.w}×{size.h}
         </span>
         <div className="rdp-actions">
-          <button
-            className="btn-mini"
-            onClick={() => setFitMode((m) => (m === "fit" ? "native" : "fit"))}
-            title="切换自适应窗口或 1:1 原画尺寸"
-          >
-            {fitMode === "fit" ? "当前：自适应" : "当前：1:1 原画"}
-          </button>
-          <button className="btn-mini" onClick={sendCtrlAltDel} disabled={!session.connected}>
-            Ctrl+Alt+Del
-          </button>
-          <button className="btn-mini" onClick={openExternal} title="改用系统自带 mstsc / Windows App 打开">
-            系统原生打开
+          {!session.nativeWin && (
+            <>
+              <button
+                className="btn-mini"
+                onClick={() => setFitMode((m) => (m === "fit" ? "native" : "fit"))}
+                title="切换自适应窗口或 1:1 原画尺寸"
+              >
+                {fitMode === "fit" ? "当前：自适应" : "当前：1:1 原画"}
+              </button>
+              <button className="btn-mini" onClick={sendCtrlAltDel} disabled={!session.connected}>
+                Ctrl+Alt+Del
+              </button>
+            </>
+          )}
+          <button className="btn-mini" onClick={openExternal} title="改用独立系统窗口打开">
+            独立窗口打开
           </button>
           <button className="btn-mini danger" onClick={() => closeSession(session.id)}>
             断开
@@ -196,8 +228,13 @@ export default function RdpArea({ session }: { session: SessionInfo }) {
         </div>
       </div>
 
-      <div className={`rdp-stage ${fitMode}`}>
-        <canvas
+      <div ref={stageRef} className={`rdp-stage ${fitMode}`}>
+        {session.nativeWin ? (
+          <div className="rdp-native-hint">
+            {overlayOpen ? "弹窗操作中，已暂时隐藏远程桌面画面" : "原生远程桌面运行中…"}
+          </div>
+        ) : (
+          <canvas
           ref={canvasRef}
           width={size.w}
           height={size.h}
@@ -229,6 +266,7 @@ export default function RdpArea({ session }: { session: SessionInfo }) {
           onKeyDown={(e) => handleKey(e, true)}
           onKeyUp={(e) => handleKey(e, false)}
         />
+        )}
         {closedMsg && <div className="rdp-closed-mask">{closedMsg}</div>}
       </div>
     </div>

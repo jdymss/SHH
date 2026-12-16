@@ -5,6 +5,8 @@ mod hosts;
 mod monitor;
 mod rdp;
 mod rdp_client;
+#[cfg(windows)]
+mod rdp_win;
 mod ssh;
 mod sshconfig;
 
@@ -20,6 +22,8 @@ use tokio::sync::oneshot;
 struct AppState {
     sessions: Mutex<HashMap<String, SessionHandle>>,
     rdp_sessions: Mutex<HashMap<String, rdp_client::RdpSessionHandle>>,
+    #[cfg(windows)]
+    native_rdp: Mutex<HashMap<String, rdp_win::NativeRdpHandle>>,
 }
 
 fn tx_for(state: &State<'_, AppState>, sid: &str) -> Result<std::sync::mpsc::Sender<Cmd>, String> {
@@ -344,6 +348,8 @@ async fn connect_rdp_builtin(
     state: State<'_, AppState>,
     host_id: String,
     password: Option<String>,
+    x: i32,
+    y: i32,
     width: u16,
     height: u16,
 ) -> Result<Value, String> {
@@ -365,29 +371,79 @@ async fn connect_rdp_builtin(
         return Err("请输入远程桌面密码".into());
     }
     let session_id = uuid::Uuid::new_v4().to_string();
-    let sid = session_id.clone();
     let hid = host.id.clone();
     let title = host.name.clone();
-    let app_c = app.clone();
-    let h = host.clone();
-    let (tx, dw, dh) = tauri::async_runtime::spawn_blocking(move || {
-        rdp_client::spawn_rdp_session(app_c, sid, h, secret, width, height)
-    })
-    .await
-    .map_err(|e| format!("RDP 启动任务异常: {e}"))??;
 
-    state.rdp_sessions.lock().unwrap().insert(
-        session_id.clone(),
-        rdp_client::RdpSessionHandle { tx, host_id: hid.clone() },
-    );
+    #[cfg(windows)]
+    {
+        let handle = rdp_win::spawn_native_rdp(
+            &app,
+            host,
+            secret,
+            x,
+            y,
+            i32::from(width),
+            i32::from(height),
+        )?;
+        state.native_rdp.lock().unwrap().insert(session_id.clone(), handle);
+        return Ok(json!({
+            "session_id": session_id,
+            "host_id": hid,
+            "title": title,
+            "desktop_w": width,
+            "desktop_h": height,
+            "native_win": true,
+        }));
+    }
 
-    Ok(json!({
-        "session_id": session_id,
-        "host_id": hid,
-        "title": title,
-        "desktop_w": dw,
-        "desktop_h": dh,
-    }))
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
+        let sid = session_id.clone();
+        let app_c = app.clone();
+        let h = host.clone();
+        let (tx, dw, dh) = tauri::async_runtime::spawn_blocking(move || {
+            rdp_client::spawn_rdp_session(app_c, sid, h, secret, width, height)
+        })
+        .await
+        .map_err(|e| format!("RDP 启动任务异常: {e}"))??;
+
+        state.rdp_sessions.lock().unwrap().insert(
+            session_id.clone(),
+            rdp_client::RdpSessionHandle { tx, host_id: hid.clone() },
+        );
+
+        Ok(json!({
+            "session_id": session_id,
+            "host_id": hid,
+            "title": title,
+            "desktop_w": dw,
+            "desktop_h": dh,
+            "native_win": false,
+        }))
+    }
+}
+
+#[tauri::command]
+async fn rdp_native_bounds(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    visible: bool,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if let Some(h) = state.native_rdp.lock().unwrap().get(&session_id) {
+            rdp_win::set_native_rdp_bounds(&app, h.hwnd, x, y, width, height, visible);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, state, session_id, x, y, width, height, visible);
+    Ok(())
 }
 
 #[tauri::command]
@@ -409,7 +465,13 @@ async fn rdp_input(
 }
 
 #[tauri::command]
-async fn rdp_disconnect(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+async fn rdp_disconnect(app: AppHandle, state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(h) = state.native_rdp.lock().unwrap().remove(&session_id) {
+        rdp_win::close_native_rdp(&app, h.hwnd, h.disp_ptr);
+    }
+    #[cfg(not(windows))]
+    let _ = &app;
     if let Some(h) = state.rdp_sessions.lock().unwrap().remove(&session_id) {
         let _ = h.tx.send(rdp_client::RdpCmd::Disconnect);
     }
@@ -499,6 +561,7 @@ fn main() {
             check_update,
             launch_rdp,
             connect_rdp_builtin,
+            rdp_native_bounds,
             rdp_input,
             rdp_disconnect,
             cloud_status,

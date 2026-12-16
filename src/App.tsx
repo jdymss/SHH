@@ -181,7 +181,10 @@ export default function App() {
         <div className="main" ref={mainRef}>
           {sessions.length > 0 ? (
             activeSession?.kind === "rdp" ? (
-              <RdpArea session={activeSession} />
+              <RdpArea
+                session={activeSession}
+                overlayOpen={Boolean(dialog || cfgOpen || setOpen || cloudOpen)}
+              />
             ) : (
               <>
                 <div
