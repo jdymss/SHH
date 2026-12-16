@@ -331,7 +331,14 @@ fn try_connect_rdp(
         None,
     )
     .and_then(connector::ConnectionOutcome::into_connected)
-    .map_err(|e| (format!("RDP 身份认证或协商失败: {e}"), false))?;
+    .map_err(|e| {
+        let msg = if standard_only {
+            format!("该服务器仅支持传统 Standard RDP 安全协议，内置引擎暂不支持其加密层（详细: {e:?}）")
+        } else {
+            format!("RDP 身份认证或协商失败: {e:?}")
+        };
+        (msg, false)
+    })?;
 
     // 进入交互阶段后改用短超时，以便及时轮询前端键鼠输入队列
     upgraded_framed

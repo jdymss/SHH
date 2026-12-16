@@ -194,8 +194,19 @@ export const useStore = create<Store>((set, get) => ({
         return true;
       } catch (e) {
         const msg = String(e);
+        if (/Standard RDP|内置引擎暂不支持|read frame by hint/i.test(msg)) {
+          get().showToast("该服务器仅支持传统 RDP 协议，已自动切换为系统原生远程桌面打开");
+          try {
+            await api.launchRdp(hostId, password);
+            set({ dialog: null });
+            return true;
+          } catch (e2) {
+            get().showToast(String(e2));
+            return false;
+          }
+        }
         get().showToast(msg);
-        if (/密码|认证|CredSSP|NLA|logon/i.test(msg)) {
+        if (/logon|CredSSP|invalid.*password|密码不正确|请输入远程桌面密码/i.test(msg)) {
           set({ dialog: { mode: "auth", host } });
         }
         return false;
