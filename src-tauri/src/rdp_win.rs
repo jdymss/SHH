@@ -13,8 +13,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, MoveWindow, ShowWindow, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE,
-    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
+    BringWindowToTop, CreateWindowExW, DestroyWindow, SetWindowPos, ShowWindow, HWND_TOP,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WS_CHILD, WS_CLIPCHILDREN,
+    WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 
 const DISPID_PROPERTYPUT: i32 = -3;
@@ -242,6 +243,17 @@ unsafe fn create_native_inner(
         e
     })?;
 
+    let _ = SetWindowPos(
+        child_hwnd,
+        HWND_TOP,
+        x,
+        y,
+        width.max(320),
+        height.max(240),
+        SWP_SHOWWINDOW | SWP_NOACTIVATE,
+    );
+    let _ = BringWindowToTop(child_hwnd);
+
     let disp_ptr = disp.into_raw() as isize;
     Ok((child_hwnd.0 as isize, disp_ptr))
 }
@@ -258,8 +270,17 @@ pub fn set_native_rdp_bounds(
     let _ = app.run_on_main_thread(move || unsafe {
         let h = HWND(hwnd as *mut c_void);
         if visible {
-            let _ = MoveWindow(h, x, y, width.max(100), height.max(100), true);
+            let _ = SetWindowPos(
+                h,
+                HWND_TOP,
+                x,
+                y,
+                width.max(100),
+                height.max(100),
+                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            );
             let _ = ShowWindow(h, SW_SHOW);
+            let _ = BringWindowToTop(h);
         } else {
             let _ = ShowWindow(h, SW_HIDE);
         }
