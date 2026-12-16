@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import TitleBar from "./components/TitleBar";
 import Sidebar from "./components/Sidebar";
 import TerminalArea from "./components/TerminalArea";
@@ -28,10 +29,15 @@ export default function App() {
   const [cfgOpen, setCfgOpen] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [isMax, setIsMax] = useState(false);
   const defaultHosts = hosts.filter((h) => h.group === "默认分组");
   const welcomeHosts = defaultHosts.length > 0 ? defaultHosts : hosts;
 
   useEffect(() => {
+    const win = getCurrentWindow();
+    const syncMax = () => win.isMaximized().then(setIsMax).catch(() => {});
+    syncMax();
+    const unResize = win.onResized(syncMax);
     loadHosts();
     loadCloudStatus();
     const un: UnlistenFn[] = [];
@@ -42,6 +48,7 @@ export default function App() {
         else un.push(f);
       });
     };
+    reg(unResize);
 
     reg(
       listen<TermDataPayload>("term:data", (e) => {
@@ -151,7 +158,7 @@ export default function App() {
   };
 
   return (
-    <div className="app" style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}>
+    <div className={`app ${isMax ? "app-max" : ""}`} style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}>
       <TitleBar
         onOpenConfig={() => setCfgOpen(true)}
         onOpenSettings={() => setSetOpen(true)}

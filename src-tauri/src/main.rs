@@ -375,11 +375,8 @@ fn main() {
             #[cfg(windows)]
             {
                 if let Some(win) = app.get_webview_window("main") {
-                    // 优先亚克力；Win11 22H2+ 不支持时退回 Tabbed(Mica Alt)，再不行用 CSS 兜底
-                    let color = Some((246u8, 246u8, 248u8, 150u8));
-                    if window_vibrancy::apply_acrylic(&win, color).is_err() {
-                        let _ = window_vibrancy::apply_tabbed(&win, Some(false));
-                    }
+                    // 仅启用原生窗口阴影，避免 apply_acrylic 在无边框透明窗口外缘产生半透明磨砂溢出
+                    let _ = win.set_shadow(true);
                 }
             }
             #[cfg(target_os = "macos")]
