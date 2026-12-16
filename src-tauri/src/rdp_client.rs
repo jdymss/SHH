@@ -63,7 +63,7 @@ impl FrontendRdpInput {
                     if wheel < 0 {
                         pf.insert(PointerFlags::WHEEL_NEGATIVE);
                     }
-                    wheel.unsigned_abs() as u8
+                    wheel
                 } else {
                     0
                 };
@@ -177,7 +177,6 @@ fn build_connector_config(host: &Host, password: String, width: u16, height: u16
         hardware_id: None,
         license_cache: None,
         timezone_info: TimezoneInfo::default(),
-        dynamic_time_zone: None,
         alternate_shell: String::new(),
         work_dir: String::new(),
         remote_application_mode: false,
@@ -276,6 +275,7 @@ fn connect_rdp_sync(
     let _ = upgraded_framed
         .get_inner_mut()
         .0
+        .get_mut()
         .stream
         .set_read_timeout(Some(Duration::from_millis(16)));
 
