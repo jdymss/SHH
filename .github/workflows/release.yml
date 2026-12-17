@@ -92,7 +92,7 @@ jobs:
           Compress-Archive -Path $root -DestinationPath "out/Telnet-Windows-$arch-portable.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: release-windows-$arch
+          name: release-windows-${{ matrix.arch }}
           path: out/*
 
   publish-release:
