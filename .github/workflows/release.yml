@@ -8,7 +8,7 @@ on:
       tag:
         description: "发布版本号标签（例如 v0.4.23）"
         required: true
-        default: "v0.4.23"
+        default: "v0.4.24"
 
 permissions:
   contents: write
@@ -64,7 +64,7 @@ jobs:
         with:
           name: release-windows-x86
           path: raw-x86
-      - name: Download WebView2 Offline Installers (x64 + x86)
+      - name: Extract Portable WebView2 Fixed Runtime (x64 + x86)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path pkg/Telnet/bin, pkg/Telnet/runtime, out | Out-Null
@@ -73,8 +73,28 @@ jobs:
           Copy-Item "raw-x86/Telnet-x86.exe" "pkg/Telnet/bin/Telnet-x86.exe"
           Copy-Item "raw-x64/*-setup.exe" out/
           Copy-Item "raw-x86/*-setup.exe" out/
-          curl.exe -fsSL -L --retry 3 "https://go.microsoft.com/fwlink/?linkid=2124701" -o "pkg/Telnet/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
-          curl.exe -fsSL -L --retry 3 "https://go.microsoft.com/fwlink/?linkid=2099617" -o "pkg/Telnet/runtime/MicrosoftEdgeWebView2RuntimeInstallerX86.exe"
+
+          function Extract-WebView2($url, $dest) {
+            $tmp = New-Item -ItemType Directory -Force -Path "$env:TEMP\wv2_$([guid]::NewGuid())"
+            $exe = Join-Path $tmp "installer.exe"
+            curl.exe -fsSL -L --retry 3 $url -o $exe
+            7z x $exe -o"$tmp\s1" -y | Out-Null
+            $inner7z = Get-ChildItem -Path "$tmp\s1" -Recurse -Filter "*.7z" | Select-Object -First 1
+            if ($inner7z) {
+              7z x $inner7z.FullName -o"$tmp\s2" -y | Out-Null
+              $searchRoot = "$tmp\s2"
+            } else {
+              $searchRoot = "$tmp\s1"
+            }
+            $wvExe = Get-ChildItem -Path $searchRoot -Recurse -Filter "msedgewebview2.exe" | Select-Object -First 1
+            if (-not $wvExe) { throw "msedgewebview2.exe not found in $url" }
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Copy-Item "$($wvExe.DirectoryName)\*" $dest -Recurse -Force
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+          Extract-WebView2 "https://go.microsoft.com/fwlink/?linkid=2124701" "pkg/Telnet/runtime/webview2-x64"
+          Extract-WebView2 "https://go.microsoft.com/fwlink/?linkid=2099617" "pkg/Telnet/runtime/webview2-x86"
           Compress-Archive -Path "pkg/Telnet" -DestinationPath "out/Telnet-Windows-x86-x64-portable.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
