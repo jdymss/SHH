@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as api from "../api";
 import { useStore } from "../store";
 import { b64ToBytes } from "../util";
@@ -86,9 +87,18 @@ export default function RdpArea({ session, overlayOpen }: { session: SessionInfo
     const ro = new ResizeObserver(syncBounds);
     ro.observe(el);
     window.addEventListener("resize", syncBounds);
+
+    const win = getCurrentWindow();
+    let disposed = false;
+    const unWin: UnlistenFn[] = [];
+    win.onMoved(syncBounds).then((f) => (disposed ? f() : unWin.push(f)));
+    win.onResized(syncBounds).then((f) => (disposed ? f() : unWin.push(f)));
+
     return () => {
+      disposed = true;
       ro.disconnect();
       window.removeEventListener("resize", syncBounds);
+      unWin.forEach((f) => f());
       api.rdpNativeBounds(session.id, 0, 0, 100, 100, false).catch(() => {});
     };
   }, [session.id, session.nativeWin, overlayOpen]);

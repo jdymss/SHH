@@ -6,22 +6,23 @@ use std::ptr;
 use std::sync::mpsc;
 use tauri::{AppHandle, Manager};
 use windows::core::{w, BSTR, GUID, HRESULT, PCWSTR, VARIANT};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
     CoInitializeEx, IDispatch, COINIT_APARTMENTTHREADED, DISPATCH_METHOD, DISPATCH_PROPERTYGET,
     DISPATCH_PROPERTYPUT, DISPPARAMS,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, CreateWindowExW, DestroyWindow, SetWindowPos, ShowWindow, HWND_TOP,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WINDOW_EX_STYLE, WS_CHILD, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, IsIconic, SetWindowPos, ShowWindow, HWND_TOP, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 const DISPID_PROPERTYPUT: i32 = -3;
 
 pub struct NativeRdpHandle {
     pub hwnd: isize,
+    pub parent_hwnd: isize,
     pub disp_ptr: isize,
     pub host_id: String,
 }
@@ -128,6 +129,7 @@ pub fn spawn_native_rdp(
 
     Ok(NativeRdpHandle {
         hwnd,
+        parent_hwnd: parent_isize,
         disp_ptr,
         host_id,
     })
@@ -168,15 +170,18 @@ unsafe fn create_native_inner(
     let mut chosen: Option<(HWND, IDispatch)> = None;
     let mut last_err = String::from("未找到可用的系统远程桌面 ActiveX 控件");
 
+    let mut pt = POINT { x, y };
+    let _ = ClientToScreen(parent, &mut pt);
+
     for clsid in clsids {
         let wclsid = str_to_wide(clsid);
         let Ok(h) = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            WS_EX_TOOLWINDOW,
             w!("AtlAxWin"),
             PCWSTR(wclsid.as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-            x,
-            y,
+            WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
+            pt.x,
+            pt.y,
             width.max(320),
             height.max(240),
             parent,
@@ -246,13 +251,12 @@ unsafe fn create_native_inner(
     let _ = SetWindowPos(
         child_hwnd,
         HWND_TOP,
-        x,
-        y,
+        pt.x,
+        pt.y,
         width.max(320),
         height.max(240),
         SWP_SHOWWINDOW | SWP_NOACTIVATE,
     );
-    let _ = BringWindowToTop(child_hwnd);
 
     let disp_ptr = disp.into_raw() as isize;
     Ok((child_hwnd.0 as isize, disp_ptr))
@@ -261,6 +265,7 @@ unsafe fn create_native_inner(
 pub fn set_native_rdp_bounds(
     app: &AppHandle,
     hwnd: isize,
+    parent_hwnd: isize,
     x: i32,
     y: i32,
     width: i32,
@@ -269,18 +274,20 @@ pub fn set_native_rdp_bounds(
 ) {
     let _ = app.run_on_main_thread(move || unsafe {
         let h = HWND(hwnd as *mut c_void);
-        if visible {
+        let parent = HWND(parent_hwnd as *mut c_void);
+        if visible && !IsIconic(parent).as_bool() {
+            let mut pt = POINT { x, y };
+            let _ = ClientToScreen(parent, &mut pt);
             let _ = SetWindowPos(
                 h,
                 HWND_TOP,
-                x,
-                y,
+                pt.x,
+                pt.y,
                 width.max(100),
                 height.max(100),
                 SWP_SHOWWINDOW | SWP_NOACTIVATE,
             );
             let _ = ShowWindow(h, SW_SHOW);
-            let _ = BringWindowToTop(h);
         } else {
             let _ = ShowWindow(h, SW_HIDE);
         }

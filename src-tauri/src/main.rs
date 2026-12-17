@@ -438,7 +438,7 @@ async fn rdp_native_bounds(
     #[cfg(windows)]
     {
         if let Some(h) = state.native_rdp.lock().unwrap().get(&session_id) {
-            rdp_win::set_native_rdp_bounds(&app, h.hwnd, x, y, width, height, visible);
+            rdp_win::set_native_rdp_bounds(&app, h.hwnd, h.parent_hwnd, x, y, width, height, visible);
         }
     }
     #[cfg(not(windows))]
