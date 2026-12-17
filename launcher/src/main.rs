@@ -23,9 +23,17 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("."));
 
     let is_x64 = is_64bit_windows();
-    let wv2_dir = exe_dir
+    let prefer_wv2 = exe_dir
         .join("runtime")
         .join(if is_x64 { "webview2-x64" } else { "webview2-x86" });
+    let fallback_wv2 = exe_dir
+        .join("runtime")
+        .join(if is_x64 { "webview2-x86" } else { "webview2-x64" });
+    let wv2_dir = if prefer_wv2.join("msedgewebview2.exe").is_file() {
+        prefer_wv2
+    } else {
+        fallback_wv2
+    };
 
     let app_name = if is_x64 { "Telnet-x64.exe" } else { "Telnet-x86.exe" };
     let target_app = exe_dir.join("bin").join(app_name);
