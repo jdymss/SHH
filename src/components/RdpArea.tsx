@@ -73,6 +73,10 @@ export default function RdpArea({ session, overlayOpen }: { session: SessionInfo
     const el = stageRef.current;
     if (!el) return;
 
+    let resizeTimer: number | undefined;
+    let lastW = 0;
+    let lastH = 0;
+
     const syncBounds = () => {
       const r = el.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
@@ -81,6 +85,16 @@ export default function RdpArea({ session, overlayOpen }: { session: SessionInfo
       const w = Math.max(100, Math.round(r.width * dpr));
       const h = Math.max(100, Math.round(r.height * dpr));
       api.rdpNativeBounds(session.id, x, y, w, h, !overlayOpen).catch(() => {});
+
+      if (!overlayOpen && (w !== lastW || h !== lastH)) {
+        lastW = w;
+        lastH = h;
+        setSize({ w, h });
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          api.rdpNativeResize(session.id, w, h).catch(() => {});
+        }, 300);
+      }
     };
 
     syncBounds();
@@ -96,6 +110,7 @@ export default function RdpArea({ session, overlayOpen }: { session: SessionInfo
 
     return () => {
       disposed = true;
+      window.clearTimeout(resizeTimer);
       ro.disconnect();
       window.removeEventListener("resize", syncBounds);
       unWin.forEach((f) => f());

@@ -294,6 +294,49 @@ pub fn set_native_rdp_bounds(
     });
 }
 
+pub fn update_native_rdp_resolution(app: &AppHandle, disp_ptr: isize, width: i32, height: i32) {
+    if disp_ptr == 0 || width < 320 || height < 240 {
+        return;
+    }
+    let w = (width as u32).clamp(640, 3840);
+    let h = (height as u32).clamp(480, 2160);
+    let _ = app.run_on_main_thread(move || unsafe {
+        use windows::core::Interface as _;
+        let disp = IDispatch::from_raw(disp_ptr as *mut c_void);
+        let disp_ref = disp.clone();
+        // 避免 Drop 时误释放仍在使用的 disp_ptr
+        std::mem::forget(disp);
+
+        if let Ok(dispid) = get_dispid(&disp_ref, "UpdateSessionDisplaySettings") {
+            let mut args = [
+                VARIANT::from(100u32),
+                VARIANT::from(100u32),
+                VARIANT::from(0u32),
+                VARIANT::from(h),
+                VARIANT::from(w),
+                VARIANT::from(h),
+                VARIANT::from(w),
+            ];
+            let params = DISPPARAMS {
+                rgvarg: args.as_mut_ptr(),
+                rgdispidNamedArgs: ptr::null_mut(),
+                cArgs: args.len() as u32,
+                cNamedArgs: 0,
+            };
+            let _ = disp_ref.Invoke(
+                dispid,
+                &GUID::zeroed(),
+                0x0409,
+                DISPATCH_METHOD,
+                &params,
+                None,
+                None,
+                None,
+            );
+        }
+    });
+}
+
 pub fn close_native_rdp(app: &AppHandle, hwnd: isize, disp_ptr: isize) {
     let _ = app.run_on_main_thread(move || unsafe {
         if disp_ptr != 0 {

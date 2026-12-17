@@ -447,6 +447,25 @@ async fn rdp_native_bounds(
 }
 
 #[tauri::command]
+async fn rdp_native_resize(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if let Some(h) = state.native_rdp.lock().unwrap().get(&session_id) {
+            rdp_win::update_native_rdp_resolution(&app, h.disp_ptr, width, height);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, state, session_id, width, height);
+    Ok(())
+}
+
+#[tauri::command]
 async fn rdp_input(
     state: State<'_, AppState>,
     session_id: String,
@@ -562,6 +581,7 @@ fn main() {
             launch_rdp,
             connect_rdp_builtin,
             rdp_native_bounds,
+            rdp_native_resize,
             rdp_input,
             rdp_disconnect,
             cloud_status,

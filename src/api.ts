@@ -76,6 +76,9 @@ export const rdpNativeBounds = (
   visible: boolean
 ) => invoke<void>("rdp_native_bounds", { sessionId, x, y, width, height, visible });
 
+export const rdpNativeResize = (sessionId: string, width: number, height: number) =>
+  invoke<void>("rdp_native_resize", { sessionId, width, height });
+
 export const rdpInput = (sessionId: string, events: RdpInputEvent[]) =>
   invoke<void>("rdp_input", { sessionId, events });
 
