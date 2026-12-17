@@ -8,7 +8,7 @@ on:
       tag:
         description: "发布版本号标签（例如 v0.4.23）"
         required: true
-        default: "v0.4.24"
+        default: "v0.4.25"
 
 permissions:
   contents: write
@@ -67,34 +67,52 @@ jobs:
       - name: Extract Portable WebView2 Fixed Runtime (x64 + x86)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path pkg/Telnet/bin, pkg/Telnet/runtime, out | Out-Null
+          New-Item -ItemType Directory -Force -Path pkg/Telnet/bin, pkg/Telnet/runtime/webview2-x64, pkg/Telnet/runtime/webview2-x86, out | Out-Null
           Copy-Item "raw-x86/Telnet-launcher.exe" "pkg/Telnet/Telnet.exe"
           Copy-Item "raw-x64/Telnet-x64.exe" "pkg/Telnet/bin/Telnet-x64.exe"
           Copy-Item "raw-x86/Telnet-x86.exe" "pkg/Telnet/bin/Telnet-x86.exe"
           Copy-Item "raw-x64/*-setup.exe" out/
           Copy-Item "raw-x86/*-setup.exe" out/
 
-          function Extract-WebView2($url, $dest) {
-            $tmp = New-Item -ItemType Directory -Force -Path "$env:TEMP\wv2_$([guid]::NewGuid())"
-            $exe = Join-Path $tmp "installer.exe"
-            curl.exe -fsSL -L --retry 3 $url -o $exe
-            7z x $exe -o"$tmp\s1" -y | Out-Null
-            $inner7z = Get-ChildItem -Path "$tmp\s1" -Recurse -Filter "*.7z" | Select-Object -First 1
-            if ($inner7z) {
-              7z x $inner7z.FullName -o"$tmp\s2" -y | Out-Null
-              $searchRoot = "$tmp\s2"
-            } else {
-              $searchRoot = "$tmp\s1"
-            }
-            $wvExe = Get-ChildItem -Path $searchRoot -Recurse -Filter "msedgewebview2.exe" | Select-Object -First 1
-            if (-not $wvExe) { throw "msedgewebview2.exe not found in $url" }
-            New-Item -ItemType Directory -Force -Path $dest | Out-Null
-            Copy-Item "$($wvExe.DirectoryName)\*" $dest -Recurse -Force
-            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          $appRoot = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
+
+          function Get-PeMachine($exePath) {
+            $fs = [System.IO.File]::OpenRead($exePath)
+            $br = New-Object System.IO.BinaryReader($fs)
+            $fs.Seek(0x3C, [System.IO.SeekOrigin]::Begin) | Out-Null
+            $peOff = $br.ReadInt32()
+            $fs.Seek($peOff + 4, [System.IO.SeekOrigin]::Begin) | Out-Null
+            $machine = $br.ReadUInt16()
+            $br.Close(); $fs.Close()
+            return $machine
           }
 
-          Extract-WebView2 "https://go.microsoft.com/fwlink/?linkid=2124701" "pkg/Telnet/runtime/webview2-x64"
-          Extract-WebView2 "https://go.microsoft.com/fwlink/?linkid=2099617" "pkg/Telnet/runtime/webview2-x86"
+          function Copy-CurrentWebView2($dest, $expectedMachine) {
+            $exe = Get-ChildItem -Path $appRoot -Recurse -Filter "msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $exe) { throw "msedgewebview2.exe not found under $appRoot" }
+            $m = Get-PeMachine $exe.FullName
+            if ($m -ne $expectedMachine) { throw ("Unexpected PE machine 0x{0:X4}, expected 0x{1:X4}" -f $m, $expectedMachine) }
+            Copy-Item "$($exe.DirectoryName)\*" $dest -Recurse -Force
+          }
+
+          # 1. 确保并提取 x64 WebView2 运行时 (PE Machine 0x8664)
+          $existing = Get-ChildItem -Path $appRoot -Recurse -Filter "msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $existing) {
+            curl.exe -fsSL -L --retry 3 "https://go.microsoft.com/fwlink/?linkid=2124701" -o "$env:TEMP\wv2_x64.exe"
+            Start-Process "$env:TEMP\wv2_x64.exe" -ArgumentList "/silent /install" -Wait
+          }
+          Copy-CurrentWebView2 "pkg/Telnet/runtime/webview2-x64" 0x8664
+
+          # 2. 卸载 x64 后安装并提取 x86 WebView2 运行时 (PE Machine 0x014C)
+          $setup = Get-ChildItem -Path $appRoot -Recurse -Filter "setup.exe" | Select-Object -First 1
+          if ($setup) {
+            Start-Process $setup.FullName -ArgumentList "--uninstall --msedgewebview --system-level --force-uninstall" -Wait
+          }
+          Remove-Item $appRoot -Recurse -Force -ErrorAction SilentlyContinue
+          curl.exe -fsSL -L --retry 3 "https://go.microsoft.com/fwlink/?linkid=2099617" -o "$env:TEMP\wv2_x86.exe"
+          Start-Process "$env:TEMP\wv2_x86.exe" -ArgumentList "/silent /install" -Wait
+          Copy-CurrentWebView2 "pkg/Telnet/runtime/webview2-x86" 0x014C
+
           Compress-Archive -Path "pkg/Telnet" -DestinationPath "out/Telnet-Windows-x86-x64-portable.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
