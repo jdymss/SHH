@@ -168,35 +168,7 @@ export default function TitleBar({
 
       {addOpen &&
         createPortal(
-          <div className="tb-menu" ref={addMenuRef} style={{ top: addPos.top, left: addPos.left, width: 260 }}>
-            {active && (
-              <div
-                className="tb-menu-item tb-menu-add"
-                onClick={() => {
-                  connect(active.hostId, undefined, false);
-                  setAddOpen(false);
-                }}
-              >
-                <span className="plus">+</span> 当前主机新终端（{active.title}）
-              </div>
-            )}
-            {hosts.length > 0 && <div className="tb-menu-sep" />}
-            {hosts.map((h) => (
-              <div
-                key={h.id}
-                className="tb-menu-item"
-                title={`${h.username}@${h.host}:${h.port}`}
-                onClick={() => {
-                  connect(h.id);
-                  setAddOpen(false);
-                }}
-              >
-                <span className={`dot ${sessions.some((s) => s.hostId === h.id && s.connected) ? "on" : ""}`} />
-                <span className="tb-menu-name">{h.name}</span>
-                <span className="tb-menu-addr">{h.host}</span>
-              </div>
-            ))}
-            <div className="tb-menu-sep" />
+          <div className="tb-menu" ref={addMenuRef} style={{ top: addPos.top, left: addPos.left, width: 270 }}>
             <div
               className="tb-menu-item tb-menu-add"
               onClick={() => {
@@ -206,6 +178,37 @@ export default function TitleBar({
             >
               <span className="plus">+</span> 新建连接…
             </div>
+            {hosts.length > 0 && <div className="tb-menu-sep" />}
+            {hosts.map((h) => (
+              <div
+                key={h.id}
+                className="tb-menu-item"
+                title={`${h.username}@${h.host}${h.port > 0 ? `:${h.port}` : ""}`}
+                onClick={() => {
+                  connect(h.id);
+                  setAddOpen(false);
+                }}
+              >
+                <span className={`dot ${sessions.some((s) => s.hostId === h.id && s.connected) ? "on" : ""}`} />
+                <span className="tb-menu-name">{h.name}</span>
+                {h.protocol === "rdp" && <span className="proto-tag">RDP</span>}
+                <span className="tb-menu-addr">{h.host}</span>
+              </div>
+            ))}
+            {active && active.kind !== "rdp" && (
+              <>
+                <div className="tb-menu-sep" />
+                <div
+                  className="tb-menu-item tb-menu-add"
+                  onClick={() => {
+                    connect(active.hostId, undefined, false);
+                    setAddOpen(false);
+                  }}
+                >
+                  <span className="plus">+</span> 当前主机新终端（{active.title}）
+                </div>
+              </>
+            )}
           </div>,
           document.body
         )}
