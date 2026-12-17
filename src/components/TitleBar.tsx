@@ -19,7 +19,7 @@ export default function TitleBar({
   onOpenSettings: () => void;
   onOpenCloud: () => void;
 }) {
-  const { sessions, activeId, setActive, closeSession, openDialog, hosts, connect, transfers, clearTransfers, cloud } = useStore();
+  const { sessions, activeId, setActive, closeSession, openDialog, hosts, connect, transfers, clearTransfers, cloud, setOverlay } = useStore();
   const [winFocused, setWinFocused] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [addPos, setAddPos] = useState({ top: 0, left: 0 });
@@ -75,6 +75,10 @@ export default function TitleBar({
       window.removeEventListener("blur", onBlur);
     };
   }, []);
+
+  useEffect(() => {
+    setOverlay(addOpen || txOpen);
+  }, [addOpen, txOpen, setOverlay]);
 
   useEffect(() => {
     if (!addOpen && !txOpen) return;

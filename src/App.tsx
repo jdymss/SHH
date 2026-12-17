@@ -25,7 +25,7 @@ import type {
 } from "./types";
 
 export default function App() {
-  const { sessions, activeId, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, openDialog, view, sidebarWidth, setSidebarWidth, hosts, connect } = useStore();
+  const { sessions, activeId, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, openDialog, view, sidebarWidth, setSidebarWidth, hosts, connect, overlay } = useStore();
   const activeSession = sessions.find((s) => s.id === activeId) ?? null;
   const mainRef = useRef<HTMLDivElement>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
@@ -183,7 +183,7 @@ export default function App() {
             activeSession?.kind === "rdp" ? (
               <RdpArea
                 session={activeSession}
-                overlayOpen={Boolean(dialog || cfgOpen || setOpen || cloudOpen)}
+                overlayOpen={Boolean(dialog || cfgOpen || setOpen || cloudOpen || overlay)}
               />
             ) : (
               <>

@@ -80,11 +80,11 @@ pub fn launch_rdp(host_id: &str, password: Option<String>) -> Result<String, Str
             .find(|p| std::path::Path::new(p).exists())
             .unwrap_or_else(|| "mstsc".to_string());
 
-        std::process::Command::new(mstsc_bin)
+        std::process::Command::new(&mstsc_bin)
             .arg(&rdp_path)
             .spawn()
-            .map_err(|e| format!("启动 Windows 远程桌面 (mstsc) 失败: {e}"))?;
-        return Ok(format!("已启动 Windows 远程桌面：{}", host.name));
+            .map_err(|e| format!("启动 Windows 远程桌面 ({mstsc_bin}) 失败: {e}"))?;
+        return Ok(format!("已启动 Windows 远程桌面（{mstsc_bin}）：{}", host.name));
     }
 
     #[cfg(target_os = "macos")]

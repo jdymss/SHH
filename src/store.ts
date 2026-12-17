@@ -52,8 +52,10 @@ interface Store {
   // 监控数据按 hostId 键控：同主机多标签共享，切换标签不重置
   monitor: Record<string, MonitorState>;
   cloud: CloudStatus | null;
+  overlay: boolean;
 
   loadHosts(): Promise<void>;
+  setOverlay(v: boolean): void;
   loadCloudStatus(): Promise<void>;
   setCloudStatus(status: CloudStatus): void;
   saveHost(h: Host, password?: string): Promise<Host>;
@@ -95,7 +97,11 @@ export const useStore = create<Store>((set, get) => ({
   view: "terminal",
   monitor: {},
   cloud: null,
+  overlay: false,
 
+  setOverlay(overlay) {
+    set({ overlay });
+  },
   async loadHosts() {
     try {
       set({ hosts: await api.listHosts() });
