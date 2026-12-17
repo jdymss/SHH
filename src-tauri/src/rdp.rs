@@ -65,10 +65,15 @@ pub fn launch_rdp(host_id: &str, password: Option<String>) -> Result<String, Str
                 .output();
         }
         let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        #[cfg(target_arch = "x86_64")]
         let candidates = [
             format!("{windir}\\System64\\mstsc.exe"),
-            format!("{windir}\\Sysnative\\mstsc.exe"),
             format!("{windir}\\System32\\mstsc.exe"),
+        ];
+        #[cfg(not(target_arch = "x86_64"))]
+        let candidates = [
+            format!("{windir}\\System32\\mstsc.exe"),
+            format!("{windir}\\Sysnative\\mstsc.exe"),
         ];
         let mstsc_bin = candidates
             .into_iter()
