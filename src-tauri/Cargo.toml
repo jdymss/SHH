@@ -1,6 +1,6 @@
 [package]
 name = "linuxssh"
-version = "0.4.31"
+version = "0.4.32"
 description = "A clean, macOS-style SSH client for Windows"
 edition = "2021"
 

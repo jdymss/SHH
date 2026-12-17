@@ -8,7 +8,7 @@ on:
       tag:
         description: "发布版本号标签（例如 v0.4.29）"
         required: true
-        default: "v0.4.31"
+        default: "v0.4.32"
 
 permissions:
   contents: write
@@ -98,13 +98,14 @@ jobs:
   build-macos:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - target: aarch64-apple-darwin
             arch: arm64
           - target: x86_64-apple-darwin
             arch: x64
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -132,6 +133,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-macos]
+    if: ${{ always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
