@@ -7,12 +7,12 @@ import type { Host, SshConfigEntry } from "../types";
 const EMPTY: Host = {
   id: "",
   name: "",
-  group: "默认分组",
+  group: "",
   protocol: "ssh",
   rdp_mode: "builtin",
   host: "",
-  port: 22,
-  username: "root",
+  port: 0,
+  username: "",
   auth: "password",
   key_path: null,
   save_password: true,
@@ -68,8 +68,6 @@ export default function ConnectDialog() {
     setForm((f) => ({
       ...f,
       protocol,
-      port: protocol === "rdp" ? (f.port === 22 ? 3389 : f.port) : f.port === 3389 ? 22 : f.port,
-      username: protocol === "rdp" ? (f.username === "root" ? "Administrator" : f.username) : f.username === "Administrator" ? "root" : f.username,
       auth: protocol === "rdp" ? "password" : f.auth,
     }));
   };
@@ -124,7 +122,7 @@ export default function ConnectDialog() {
     }
   };
 
-  const submit = async () => {
+  const submit = async (andConnect = true) => {
     setError(null);
     if (authMode) {
       if (!password) { setError("请输入密码"); return; }
@@ -140,10 +138,16 @@ export default function ConnectDialog() {
     setBusy(true);
     try {
       const groups = [...new Set(hosts.map((h) => h.group))];
+      const finalPort = form.port > 0 ? form.port : form.protocol === "rdp" ? 0 : 22;
       const saved = await saveHost(
-        { ...form, group: form.group.trim() || groups[0] || "默认分组" },
+        { ...form, port: finalPort, group: form.group.trim() || groups[0] || "默认分组" },
         password || undefined
       );
+      if (!andConnect) {
+        showToast(`已保存「${saved.name}」配置`);
+        closeDialog();
+        return;
+      }
       const ok = await connect(saved.id, password || undefined);
       if (!ok) setError("连接失败，可稍后在侧栏点击主机重试");
     } catch (e) {
@@ -232,11 +236,11 @@ export default function ConnectDialog() {
               <input
                 type="number"
                 value={form.port === 0 ? "" : form.port}
-                placeholder={form.protocol === "rdp" ? "默认 3389" : "22"}
+                placeholder={form.protocol === "rdp" ? "默认 3389" : "默认 22"}
                 onChange={(e) => {
                   const raw = e.target.value.trim();
                   if (!raw) {
-                    set("port", form.protocol === "rdp" ? 0 : 22);
+                    set("port", 0);
                     return;
                   }
                   const n = Number(raw);
@@ -246,11 +250,20 @@ export default function ConnectDialog() {
             </label>
             <label className="field">
               <span>用户名</span>
-              <input value={form.username} onChange={(e) => set("username", e.target.value)} />
+              <input
+                value={form.username}
+                placeholder={form.protocol === "rdp" ? "例如 Administrator" : "例如 root"}
+                onChange={(e) => set("username", e.target.value)}
+              />
             </label>
             <label className="field">
               <span>分组</span>
-              <input value={form.group} list="group-list" onChange={(e) => set("group", e.target.value)} />
+              <input
+                value={form.group}
+                placeholder="默认分组"
+                list="group-list"
+                onChange={(e) => set("group", e.target.value)}
+              />
               <datalist id="group-list">
                 {[...new Set(hosts.map((h) => h.group))].map((g) => <option key={g} value={g} />)}
               </datalist>
@@ -320,7 +333,12 @@ export default function ConnectDialog() {
 
         <div className="modal-btns">
           <button className="btn-ghost" onClick={closeDialog} disabled={busy}>取消</button>
-          <button className="btn-primary" onClick={submit} disabled={busy}>
+          {!authMode && (
+            <button className="btn-ghost" onClick={() => submit(false)} disabled={busy}>
+              仅保存
+            </button>
+          )}
+          <button className="btn-primary" onClick={() => submit(true)} disabled={busy}>
             {busy ? "连接中…" : authMode ? "连接" : form.protocol === "rdp" ? "保存并打开远程桌面" : "保存并连接"}
           </button>
         </div>

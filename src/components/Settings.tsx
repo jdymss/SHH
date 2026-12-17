@@ -26,7 +26,7 @@ interface UpdState {
 }
 
 export default function Settings({ onClose }: { onClose: () => void }) {
-  const { hosts, saveHost, deleteHost, showToast } = useStore();
+  const { hosts, saveHost, deleteHost, openDialog: openConnectDialog, showToast } = useStore();
   const [pref, setPref] = useState<ThemePref>(getThemePref());
   const [ver, setVer] = useState("");
   const [upd, setUpd] = useState<UpdState>({ kind: "idle" });
@@ -164,9 +164,24 @@ export default function Settings({ onClose }: { onClose: () => void }) {
               ) : (
                 <>
                   <div className="set-host-info">
-                    <span className="set-host-name">{h.name}</span>
-                    <span className="set-host-addr">{h.username}@{h.host}:{h.port}</span>
+                    <span className="set-host-name">
+                      {h.name}
+                      {h.protocol === "rdp" && <span className="proto-tag" style={{ marginLeft: 6 }}>RDP</span>}
+                    </span>
+                    <span className="set-host-addr">
+                      {h.username}@{h.host}{h.port > 0 ? `:${h.port}` : ""}
+                    </span>
                   </div>
+                  <button
+                    className="btn-mini"
+                    title="修改连接配置"
+                    onClick={() => {
+                      onClose();
+                      openConnectDialog({ mode: "edit", host: h });
+                    }}
+                  >
+                    修改
+                  </button>
                   <button
                     className="icon-btn"
                     title="改名"
