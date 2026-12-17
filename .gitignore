@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+launcher/target/
 *.local
 .DS_Store
 server/.env
