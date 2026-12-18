@@ -22,6 +22,8 @@ export default function ConnectDialog() {
   const { dialog, closeDialog, saveHost, connect, hosts, showToast } = useStore();
   const [form, setForm] = useState<Host>(EMPTY);
   const [password, setPassword] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+  const [loadingPwd, setLoadingPwd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cfgEntries, setCfgEntries] = useState<SshConfigEntry[]>([]);
@@ -49,6 +51,8 @@ export default function ConnectDialog() {
     }
     setError(null);
     setBusy(false);
+    setShowPwd(false);
+    setLoadingPwd(false);
   }, [dialog]);
 
   useEffect(() => {
@@ -58,6 +62,22 @@ export default function ConnectDialog() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeDialog]);
+
+  const toggleShowPwd = async () => {
+    if (!showPwd && dialog?.mode === "edit" && form.id && !password && form.save_password) {
+      setLoadingPwd(true);
+      try {
+        const saved = await api.getHostPassword(form.id);
+        if (saved) setPassword(saved);
+        else showToast("系统钥匙串中暂无已存密码");
+      } catch (e) {
+        showToast(String(e));
+      } finally {
+        setLoadingPwd(false);
+      }
+    }
+    setShowPwd((v) => !v);
+  };
 
   if (!dialog) return null;
   const authMode = dialog.mode === "auth";
@@ -312,14 +332,36 @@ export default function ConnectDialog() {
 
         <label className="field">
           <span>{form.auth === "key" ? "私钥口令（无则留空）" : "密码"}</span>
-          <input
-            type="password"
-            value={password}
-            autoFocus={authMode}
-            placeholder={authMode ? "请输入密码" : "连接时验证"}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
+          <div className="pwd-wrap">
+            <input
+              type={showPwd ? "text" : "password"}
+              value={password}
+              autoFocus={authMode}
+              placeholder={authMode ? "请输入密码" : "连接时验证"}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+            <button
+              type="button"
+              className="pwd-eye"
+              title={showPwd ? "隐藏密码" : "查看密码"}
+              disabled={loadingPwd}
+              onClick={toggleShowPwd}
+            >
+              {showPwd ? (
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z" />
+                  <circle cx="8" cy="8" r="1.8" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z" />
+                  <circle cx="8" cy="8" r="1.8" />
+                  <path d="M3 13L13 3" strokeLinecap="round" />
+                </svg>
+              )}
+            </button>
+          </div>
         </label>
 
         {!authMode && (form.protocol === "rdp" || form.auth === "password") && (

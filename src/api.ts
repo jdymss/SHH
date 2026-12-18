@@ -33,6 +33,9 @@ export const sftpList = (sessionId: string, path: string) =>
 export const checkUpdate = () =>
   invoke<{ tag_name: string; html_url: string; setup?: string }>("check_update");
 
+export const getHostPassword = (hostId: string) =>
+  invoke<string | null>("get_host_password", { hostId });
+
 export const downloadUpdate = (url: string, name: string, dir?: string) =>
   invoke<string>("download_update", { url, name, dir: dir || null });
 

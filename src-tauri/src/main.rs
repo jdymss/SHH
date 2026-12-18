@@ -239,6 +239,11 @@ async fn sftp_upload(state: State<'_, AppState>, session_id: String, local: Stri
 }
 
 #[tauri::command]
+fn get_host_password(host_id: String) -> Option<String> {
+    hosts::get_secret(&host_id)
+}
+
+#[tauri::command]
 async fn check_update() -> Result<Value, String> {
     let resp = reqwest::Client::builder()
         .user_agent("Telnet-update-check")
@@ -254,22 +259,54 @@ async fn check_update() -> Result<Value, String> {
         return Err(format!("HTTP {}", resp.status()));
     }
     let j: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let prefer_suffix = if cfg!(target_arch = "x86") {
-        "x86-setup.exe"
-    } else {
-        "x64-setup.exe"
-    };
     let assets = j["assets"].as_array();
-    let setup = assets
-        .and_then(|a| {
-            a.iter()
-                .find(|x| x["name"].as_str().map(|n| n.ends_with(prefer_suffix)).unwrap_or(false))
-                .or_else(|| {
-                    a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with("setup.exe")).unwrap_or(false))
-                })
-        })
-        .and_then(|x| x["browser_download_url"].as_str())
-        .map(|s| s.to_string());
+    #[cfg(target_os = "macos")]
+    let setup = {
+        let prefer_zip = if cfg!(target_arch = "aarch64") {
+            "macOS-arm64.app.zip"
+        } else {
+            "macOS-x64.app.zip"
+        };
+        let prefer_dmg = if cfg!(target_arch = "aarch64") {
+            "aarch64.dmg"
+        } else {
+            "x64.dmg"
+        };
+        assets
+            .and_then(|a| {
+                a.iter()
+                    .find(|x| x["name"].as_str().map(|n| n.ends_with(prefer_zip)).unwrap_or(false))
+                    .or_else(|| {
+                        a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with(prefer_dmg)).unwrap_or(false))
+                    })
+                    .or_else(|| {
+                        a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with(".app.zip")).unwrap_or(false))
+                    })
+                    .or_else(|| {
+                        a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with(".dmg")).unwrap_or(false))
+                    })
+            })
+            .and_then(|x| x["browser_download_url"].as_str())
+            .map(|s| s.to_string())
+    };
+    #[cfg(not(target_os = "macos"))]
+    let setup = {
+        let prefer_suffix = if cfg!(target_arch = "x86") {
+            "x86-setup.exe"
+        } else {
+            "x64-setup.exe"
+        };
+        assets
+            .and_then(|a| {
+                a.iter()
+                    .find(|x| x["name"].as_str().map(|n| n.ends_with(prefer_suffix)).unwrap_or(false))
+                    .or_else(|| {
+                        a.iter().find(|x| x["name"].as_str().map(|n| n.ends_with("setup.exe")).unwrap_or(false))
+                    })
+            })
+            .and_then(|x| x["browser_download_url"].as_str())
+            .map(|s| s.to_string())
+    };
     Ok(json!({ "tag_name": j["tag_name"], "html_url": j["html_url"], "setup": setup }))
 }
 
@@ -311,30 +348,85 @@ async fn download_update(app: AppHandle, url: String, name: String, dir: Option<
 
 #[tauri::command]
 async fn install_update(app: AppHandle, path: String, dir: Option<String>) -> Result<(), String> {
-    // 静默安装：安装器钩子会先卸载旧版（保留 APPDATA 配置），装完自动拉起新版
-    // 安装目录：用户指定优先；否则跟随当前 exe 所在目录，避免静默装回默认路径
-    let target = dir
-        .filter(|d| !d.trim().is_empty())
-        .or_else(|| {
-            std::env::current_exe()
+    #[cfg(target_os = "macos")]
+    {
+        let _ = &dir;
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".zip") {
+            let extract_dir = std::env::temp_dir().join("Telnet-update-extract");
+            let _ = std::fs::remove_dir_all(&extract_dir);
+            std::fs::create_dir_all(&extract_dir).map_err(|e| format!("无法创建解压目录：{e}"))?;
+            let status = std::process::Command::new("/usr/bin/ditto")
+                .args(["-xk", &path])
+                .arg(&extract_dir)
+                .status()
+                .map_err(|e| format!("解压更新包失败：{e}"))?;
+            if !status.success() {
+                return Err("解压更新包失败（ditto 返回非零状态）".to_string());
+            }
+            let src_app = std::fs::read_dir(&extract_dir)
+                .map_err(|e| format!("读取解压目录失败：{e}"))?
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .find(|p| p.extension().and_then(|s| s.to_str()) == Some("app"))
+                .ok_or_else(|| "更新包中未找到 .app 应用包".to_string())?;
+
+            let target_app = std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
-        })
-        .unwrap_or_default();
-    let mut cmd = std::process::Command::new(&path);
-    cmd.arg("/S");
-    #[cfg(windows)]
-    if !target.is_empty() {
-        // NSIS /D= 必须是最后一个参数且不能带引号（否则引号进路径），故 raw 传参
-        use std::os::windows::process::CommandExt;
-        cmd.raw_arg(format!("/D={target}"));
+                .and_then(|exe| {
+                    exe.ancestors()
+                        .find(|a| a.extension().and_then(|s| s.to_str()) == Some("app"))
+                        .map(|p| p.to_path_buf())
+                })
+                .filter(|p| {
+                    let s = p.to_string_lossy();
+                    !s.starts_with("/Volumes/") && !s.contains("AppTranslocation")
+                })
+                .unwrap_or_else(|| std::path::PathBuf::from("/Applications/Telnet.app"));
+
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg("sleep 1; rm -rf \"$2\" && /usr/bin/ditto \"$1\" \"$2\" && /usr/bin/xattr -cr \"$2\" && /usr/bin/open -n \"$2\"")
+                .arg("telnet-updater")
+                .arg(&src_app)
+                .arg(&target_app)
+                .spawn()
+                .map_err(|e| format!("启动 macOS 更新脚本失败：{e}"))?;
+            app.exit(0);
+            return Ok(());
+        }
+        std::process::Command::new("/usr/bin/open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("打开安装包失败：{e}"))?;
+        return Ok(());
     }
-    #[cfg(not(windows))]
-    let _ = &target;
-    cmd.spawn()
-        .map_err(|e| format!("启动安装器失败：{e}"))?;
-    app.exit(0);
-    Ok(())
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        // 静默安装：安装器钩子会先卸载旧版（保留 APPDATA 配置），装完自动拉起新版
+        // 安装目录：用户指定优先；否则跟随当前 exe 所在目录，避免静默装回默认路径
+        let target = dir
+            .filter(|d| !d.trim().is_empty())
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|p| p.to_string_lossy().to_string()))
+            })
+            .unwrap_or_default();
+        let mut cmd = std::process::Command::new(&path);
+        cmd.arg("/S");
+        #[cfg(windows)]
+        if !target.is_empty() {
+            // NSIS /D= 必须是最后一个参数且不能带引号（否则引号进路径），故 raw 传参
+            use std::os::windows::process::CommandExt;
+            cmd.raw_arg(format!("/D={target}"));
+        }
+        cmd.spawn()
+            .map_err(|e| format!("启动安装器失败：{e}"))?;
+        app.exit(0);
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -578,6 +670,7 @@ fn main() {
             download_update,
             install_update,
             check_update,
+            get_host_password,
             launch_rdp,
             connect_rdp_builtin,
             rdp_native_bounds,

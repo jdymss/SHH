@@ -3,6 +3,17 @@ import { useStore } from "../store";
 import { TERM_THEMES } from "../theme";
 import type { Host, TermThemeId } from "../types";
 
+const CUSTOM_GROUPS_KEY = "linuxssh.customGroups";
+
+function loadCustomGroups(): string[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_GROUPS_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function HostsView() {
   const {
     hosts,
@@ -20,17 +31,41 @@ export default function HostsView() {
 
   const [themeMenuHostId, setThemeMenuHostId] = useState<string | null>(null);
   const [confirmDelId, setConfirmDelId] = useState<string | null>(null);
+  const [activeGroup, setActiveGroup] = useState<string>("__all__");
+  const [customGroups, setCustomGroups] = useState<string[]>(loadCustomGroups);
+  const [addingGroup, setAddingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+
+  const hostGroupOf = (h: Host) => (h.group && h.group.trim() ? h.group.trim() : "未分组");
+  const groupSet = new Set<string>(["未分组", ...customGroups, ...hosts.map(hostGroupOf)]);
+  const groups = [...groupSet];
+
+  const addGroup = () => {
+    const name = newGroupName.trim();
+    setAddingGroup(false);
+    setNewGroupName("");
+    if (!name || name === "全部" || groupSet.has(name)) {
+      if (name && groupSet.has(name)) setActiveGroup(name);
+      return;
+    }
+    const next = [...customGroups, name];
+    setCustomGroups(next);
+    localStorage.setItem(CUSTOM_GROUPS_KEY, JSON.stringify(next));
+    setActiveGroup(name);
+  };
 
   const q = hostSearch.trim().toLowerCase();
+  const byGroup =
+    activeGroup === "__all__" ? hosts : hosts.filter((h) => hostGroupOf(h) === activeGroup);
   const filtered = q
-    ? hosts.filter(
+    ? byGroup.filter(
         (h) =>
           h.name.toLowerCase().includes(q) ||
           h.host.toLowerCase().includes(q) ||
           h.username.toLowerCase().includes(q) ||
           h.group.toLowerCase().includes(q)
       )
-    : hosts;
+    : byGroup;
 
   const cloneHost = async (h: Host) => {
     try {
@@ -66,6 +101,51 @@ export default function HostsView() {
 
   return (
     <div className="hosts-view" onClick={() => setThemeMenuHostId(null)}>
+      <div className="hv-groups">
+        <button
+          className={`hv-group-pill ${activeGroup === "__all__" ? "active" : ""}`}
+          onClick={() => setActiveGroup("__all__")}
+        >
+          全部
+        </button>
+        {groups.map((g) => (
+          <button
+            key={g}
+            className={`hv-group-pill ${activeGroup === g ? "active" : ""}`}
+            onClick={() => setActiveGroup(g)}
+          >
+            {g}
+          </button>
+        ))}
+        {addingGroup ? (
+          <input
+            className="hv-group-input"
+            autoFocus
+            placeholder="分组名称"
+            value={newGroupName}
+            onChange={(e) => setNewGroupName(e.target.value)}
+            onBlur={addGroup}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") addGroup();
+              if (e.key === "Escape") {
+                setAddingGroup(false);
+                setNewGroupName("");
+              }
+            }}
+          />
+        ) : (
+          <button
+            className="hv-group-add"
+            title="新建分组"
+            onClick={() => setAddingGroup(true)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+      </div>
+
       <div className="hv-header">
         <div className="hv-title">
           <span>服务器列表</span>

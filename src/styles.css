@@ -1981,3 +1981,89 @@ textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; 
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* ============ 分组胶囊栏与密码显示切换 ============ */
+.hv-groups {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 24px 6px;
+  flex-shrink: 0;
+}
+.hv-group-pill {
+  height: 30px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1.5px solid #2196f3;
+  background: transparent;
+  color: #2196f3;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.hv-group-pill:hover {
+  background: rgba(33, 150, 243, 0.12);
+}
+.hv-group-pill.active {
+  background: #2196f3;
+  color: #ffffff;
+}
+.hv-group-add {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #2196f3;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(33, 150, 243, 0.35);
+  transition: transform 0.12s, background 0.15s;
+}
+.hv-group-add:hover {
+  background: #1976d2;
+  transform: scale(1.05);
+}
+.hv-group-input {
+  height: 30px;
+  width: 120px;
+  border-radius: 999px;
+  border: 1.5px solid #2196f3;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  padding: 0 12px;
+  outline: none;
+}
+.pwd-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.pwd-wrap input {
+  width: 100%;
+  padding-right: 36px;
+}
+.pwd-eye {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  cursor: pointer;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pwd-eye:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
