@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import * as api from "./api";
-import type { CloudStatus, FileEntry, Host, MonitorStats, SessionInfo, Transfer, TransferInput } from "./types";
+import { getHostThemes, getTermSettings, saveHostThemes, saveTermSettings } from "./theme";
+import type { CloudStatus, FileEntry, Host, MonitorStats, PageTab, SessionInfo, TermSettings, TermThemeId, Transfer, TransferInput } from "./types";
 
 export interface FilesState {
   path: string;
@@ -53,9 +54,24 @@ interface Store {
   monitor: Record<string, MonitorState>;
   cloud: CloudStatus | null;
   overlay: boolean;
+  pageTab: PageTab;
+  settingOpen: boolean;
+  alwaysOnTop: boolean;
+  searchOpen: boolean;
+  hostSearch: string;
+  termSettings: TermSettings;
+  hostThemes: Record<string, TermThemeId>;
 
   loadHosts(): Promise<void>;
   setOverlay(v: boolean): void;
+  setPageTab(tab: PageTab): void;
+  openSettingTab(): void;
+  closeSettingTab(): void;
+  setAlwaysOnTop(v: boolean): void;
+  setSearchOpen(v: boolean): void;
+  setHostSearch(q: string): void;
+  updateTermSettings(patch: Partial<TermSettings>): void;
+  setHostTheme(hostId: string, themeId: TermThemeId | null): void;
   loadCloudStatus(): Promise<void>;
   setCloudStatus(status: CloudStatus): void;
   saveHost(h: Host, password?: string): Promise<Host>;
@@ -98,9 +114,53 @@ export const useStore = create<Store>((set, get) => ({
   monitor: {},
   cloud: null,
   overlay: false,
+  pageTab: "hosts",
+  settingOpen: false,
+  alwaysOnTop: false,
+  searchOpen: false,
+  hostSearch: "",
+  termSettings: getTermSettings(),
+  hostThemes: getHostThemes(),
 
   setOverlay(overlay) {
     set({ overlay });
+  },
+  setPageTab(pageTab) {
+    set({ pageTab });
+  },
+  openSettingTab() {
+    set({ settingOpen: true, pageTab: "setting" });
+  },
+  closeSettingTab() {
+    set((s) => ({
+      settingOpen: false,
+      pageTab: s.pageTab === "setting" ? (s.activeId ? "session" : "hosts") : s.pageTab,
+    }));
+  },
+  setAlwaysOnTop(alwaysOnTop) {
+    set({ alwaysOnTop });
+  },
+  setSearchOpen(searchOpen) {
+    set((s) => ({ searchOpen, hostSearch: searchOpen ? s.hostSearch : "" }));
+  },
+  setHostSearch(hostSearch) {
+    set({ hostSearch });
+  },
+  updateTermSettings(patch) {
+    set((s) => {
+      const next = { ...s.termSettings, ...patch };
+      saveTermSettings(next);
+      return { termSettings: next };
+    });
+  },
+  setHostTheme(hostId, themeId) {
+    set((s) => {
+      const next = { ...s.hostThemes };
+      if (themeId) next[hostId] = themeId;
+      else delete next[hostId];
+      saveHostThemes(next);
+      return { hostThemes: next };
+    });
   },
   async loadHosts() {
     try {
@@ -175,7 +235,7 @@ export const useStore = create<Store>((set, get) => ({
       }
       const existingRdp = get().sessions.find((x) => x.hostId === hostId && x.connected && x.kind === "rdp");
       if (reuse && existingRdp && !password) {
-        set({ activeId: existingRdp.id, dialog: null });
+        set({ activeId: existingRdp.id, pageTab: "session", dialog: null });
         return true;
       }
       try {
@@ -199,6 +259,7 @@ export const useStore = create<Store>((set, get) => ({
         set((s) => ({
           sessions: [...s.sessions, session],
           activeId: session.id,
+          pageTab: "session",
           dialog: null,
         }));
         return true;
@@ -213,7 +274,7 @@ export const useStore = create<Store>((set, get) => ({
     }
     const existing = get().sessions.find((x) => x.hostId === hostId && x.connected);
     if (reuse && existing && !password) {
-      set({ activeId: existing.id, dialog: null });
+      set({ activeId: existing.id, pageTab: "session", dialog: null });
       return true;
     }
     try {
@@ -228,6 +289,7 @@ export const useStore = create<Store>((set, get) => ({
       set((s) => ({
         sessions: [...s.sessions, session],
         activeId: session.id,
+        pageTab: "session",
         dialog: null,
         files: {
           ...s.files,
@@ -260,17 +322,19 @@ export const useStore = create<Store>((set, get) => ({
       delete files[sid];
       const monitor = { ...s.monitor };
       if (sess && !sessions.some((x) => x.hostId === sess.hostId)) delete monitor[sess.hostId];
+      const nextActive = s.activeId === sid ? (sessions[sessions.length - 1]?.id ?? null) : s.activeId;
       return {
         sessions,
         files,
         monitor,
-        activeId: s.activeId === sid ? (sessions[sessions.length - 1]?.id ?? null) : s.activeId,
+        activeId: nextActive,
+        pageTab: s.pageTab === "session" && !nextActive ? "hosts" : s.pageTab,
       };
     });
   },
 
   setActive(sid) {
-    set({ activeId: sid });
+    set({ activeId: sid, pageTab: "session" });
   },
 
   markClosed(sid) {

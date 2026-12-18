@@ -4,15 +4,12 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useStore } from "../store";
 import * as api from "../api";
-import { getThemePref, setThemePref, type ThemePref } from "../theme";
+import { getThemePref, setThemePref, TERM_THEMES, type ThemePref } from "../theme";
 import { cmpVer } from "../util";
-import type { Host } from "../types";
+import logo from "../assets/logo.png";
+import type { CursorStyle } from "../types";
 
-const OPTS: { v: ThemePref; label: string }[] = [
-  { v: "system", label: "跟随系统" },
-  { v: "light", label: "明亮" },
-  { v: "dark", label: "黑暗" },
-];
+type NavKey = "theme" | "other" | "danger" | "about";
 
 interface UpdState {
   kind: "idle" | "checking" | "latest" | "newer" | "found" | "downloading" | "ready" | "error";
@@ -25,16 +22,20 @@ interface UpdState {
   path?: string;
 }
 
-export default function Settings({ onClose }: { onClose: () => void }) {
-  const { hosts, saveHost, deleteHost, openDialog: openConnectDialog, showToast } = useStore();
+const FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22];
+
+export default function Settings() {
+  const { termSettings, updateTermSettings, showToast } = useStore();
+  const [nav, setNav] = useState<NavKey>("theme");
   const [pref, setPref] = useState<ThemePref>(getThemePref());
   const [ver, setVer] = useState("");
   const [upd, setUpd] = useState<UpdState>({ kind: "idle" });
-  const [editId, setEditId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [delId, setDelId] = useState<string | null>(null);
   const [updDir, setUpdDir] = useState(() => localStorage.getItem("linuxssh.updDir") || "");
   const [instDir, setInstDir] = useState(() => localStorage.getItem("linuxssh.instDir") || "");
+
+  useEffect(() => {
+    getVersion().then(setVer).catch(() => setVer(""));
+  }, []);
 
   const pickDir = async (key: "linuxssh.updDir" | "linuxssh.instDir", set: (v: string) => void) => {
     const p = await openDialog({ directory: true, multiple: false, title: "选择目录" });
@@ -43,14 +44,11 @@ export default function Settings({ onClose }: { onClose: () => void }) {
       set(p);
     }
   };
+
   const resetDir = (key: "linuxssh.updDir" | "linuxssh.instDir", set: (v: string) => void) => {
     localStorage.removeItem(key);
     set("");
   };
-
-  useEffect(() => {
-    getVersion().then(setVer).catch(() => setVer(""));
-  }, []);
 
   const check = async () => {
     setUpd({ kind: "checking" });
@@ -76,7 +74,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
       setUpd((s) => ({ ...s, got: e.payload.transferred, total: e.payload.total }));
     });
     try {
-      const name = setup.split("/").pop() || "LinuxSSH-setup.exe";
+      const name = setup.split("/").pop() || "Telnet-setup.exe";
       const path = await api.downloadUpdate(setup, name, updDir || undefined);
       un();
       setUpd({ kind: "ready", tag, path });
@@ -86,195 +84,276 @@ export default function Settings({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const commitRename = async (h: Host) => {
-    const name = editName.trim();
-    setEditId(null);
-    if (!name || name === h.name) return;
-    try {
-      await saveHost({ ...h, name });
-      showToast(`已改名为「${name}」`);
-    } catch (e) {
-      showToast(String(e));
-    }
-  };
-
-  const commitDelete = async (h: Host) => {
-    setDelId(null);
-    try {
-      await deleteHost(h.id);
-      showToast(`已删除「${h.name}」`);
-    } catch (e) {
-      showToast(String(e));
-    }
-  };
-
   return (
-    <div
-      className="modal-mask"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal settings-modal">
-        <div className="modal-title">设置</div>
+    <div className="setting-page">
+      <div className="set-nav">
+        <button className={`set-nav-item ${nav === "theme" ? "active" : ""}`} onClick={() => setNav("theme")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+            <path d="M8 2a6 6 0 1 0 0 12c.8 0 1.2-.5 1.2-1.1 0-.4-.2-.8-.2-1.1 0-.6.4-1 1-1h1.5A2.5 2.5 0 0 0 14 8.3C14 4.8 11.3 2 8 2Z" />
+            <circle cx="5.2" cy="7.2" r=".7" fill="currentColor" />
+            <circle cx="7.4" cy="5.2" r=".7" fill="currentColor" />
+            <circle cx="10.2" cy="6.2" r=".7" fill="currentColor" />
+          </svg>
+          <span>默认主题</span>
+        </button>
 
-        <div className="set-section">外观</div>
-        <div className="seg">
-          {OPTS.map((o) => (
-            <button
-              key={o.v}
-              className={pref === o.v ? "seg-on" : ""}
-              onClick={() => {
-                setPref(o.v);
-                setThemePref(o.v);
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        <div className="set-hint">“跟随系统”会随 Windows 的深浅色模式自动切换；选择立即生效并保存在本机。</div>
+        <button className={`set-nav-item ${nav === "other" ? "active" : ""}`} onClick={() => setNav("other")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+            <circle cx="8" cy="8" r="2.3" />
+            <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" strokeLinecap="round" />
+          </svg>
+          <span>其他设置</span>
+        </button>
 
-        <div className="set-section">连接管理</div>
-        <div className="set-hosts">
-          {hosts.length === 0 && <div className="set-empty">还没有连接，可在首页“新建连接”添加</div>}
-          {hosts.map((h) => (
-            <div className="set-host-row" key={h.id}>
-              {delId === h.id ? (
-                <>
-                  <span className="set-del-tip">删除「{h.name}」？凭据一并清除</span>
-                  <button className="btn-mini danger" onClick={() => commitDelete(h)}>删除</button>
-                  <button className="btn-mini" onClick={() => setDelId(null)}>取消</button>
-                </>
-              ) : editId === h.id ? (
-                <>
-                  <input
-                    className="set-rename-input"
-                    autoFocus
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") commitRename(h);
-                      if (e.key === "Escape") setEditId(null);
-                    }}
-                  />
-                  <button className="btn-mini primary" onClick={() => commitRename(h)}>保存</button>
-                  <button className="btn-mini" onClick={() => setEditId(null)}>取消</button>
-                </>
-              ) : (
-                <>
-                  <div className="set-host-info">
-                    <span className="set-host-name">
-                      {h.name}
-                      {h.protocol === "rdp" && <span className="proto-tag" style={{ marginLeft: 6 }}>RDP</span>}
-                    </span>
-                    <span className="set-host-addr">
-                      {h.username}@{h.host}{h.port > 0 ? `:${h.port}` : ""}
-                    </span>
-                  </div>
-                  <button
-                    className="btn-mini"
-                    title="修改连接配置"
-                    onClick={() => {
-                      onClose();
-                      openConnectDialog({ mode: "edit", host: h });
-                    }}
-                  >
-                    修改
-                  </button>
-                  <button
-                    className="icon-btn"
-                    title="改名"
-                    onClick={() => {
-                      setEditId(h.id);
-                      setEditName(h.name);
-                    }}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-                      <path d="M11.3 2.3l2.4 2.4L5.4 13H3v-2.4z" />
-                      <path d="M9.8 3.8l2.4 2.4" />
-                    </svg>
-                  </button>
-                  <button className="icon-btn danger" title="删除连接" onClick={() => setDelId(h.id)}>
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-                      <path d="M2.8 4.2h10.4" />
-                      <path d="M6.2 4.2V2.6h3.6v1.6" />
-                      <path d="M4.4 4.2l.5 9.2h6.2l.5-9.2" />
-                      <path d="M6.6 6.6v4.4M9.4 6.6v4.4" />
-                    </svg>
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="set-hint">改名只影响显示名称与标签标题；删除会清除该连接与已存凭据，并断开它的在线会话。</div>
+        <button className={`set-nav-item ${nav === "danger" ? "active" : ""}`} onClick={() => setNav("danger")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+            <path d="M8 2.2 1.8 13.2h12.4L8 2.2Z" strokeLinejoin="round" />
+            <path d="M8 6.4v3.4" strokeLinecap="round" />
+            <circle cx="8" cy="11.5" r=".6" fill="currentColor" />
+          </svg>
+          <span>危险命令</span>
+        </button>
 
-        <div className="set-section">更新</div>
-        <div className="set-upd">
-          <span className="set-ver">当前版本 v{ver || "…"}</span>
-          <button className="btn-mini" disabled={upd.kind === "checking"} onClick={check}>
-            {upd.kind === "checking" ? "检查中…" : "检查更新"}
-          </button>
-        </div>
-        {upd.kind === "latest" && <div className="set-upd-msg ok">已是最新版本（v{upd.tag}）</div>}
-        {upd.kind === "newer" && (
-          <div className="set-upd-msg newer">当前 v{ver} 比线上公开版 v{upd.tag} 更新，属未发布的测试版，无需升级</div>
-        )}
-        {upd.kind === "found" && (
-          <div className="set-upd-msg found">
-            <span>发现新版本 v{upd.tag}</span>
-            <div className="set-upd-btns">
-              {upd.setup && (
-                <button className="btn-mini primary" onClick={startDownload}>应用内下载更新</button>
-              )}
-            </div>
-          </div>
-        )}
-        {upd.kind === "downloading" && (
-          <div className="set-upd-msg found">
-            <span>
-              正在下载 v{upd.tag} … {upd.total ? Math.min(99, Math.round(((upd.got ?? 0) / upd.total) * 100)) : 0}%
-            </span>
-            <div className="set-upd-bar">
-              <div style={{ width: `${upd.total ? Math.min(100, ((upd.got ?? 0) / upd.total) * 100) : 0}%` }} />
-            </div>
-          </div>
-        )}
-        {upd.kind === "ready" && (
-          <div className="set-upd-msg found">
-            <span>v{upd.tag} 下载完成</span>
-            <div className="set-upd-btns">
-              <button
-                className="btn-mini primary"
-                onClick={() => api.installUpdate(upd.path!, instDir || undefined).catch((e) => showToast(String(e)))}
+        <button className={`set-nav-item ${nav === "about" ? "active" : ""}`} onClick={() => setNav("about")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 7.2v4" strokeLinecap="round" />
+            <circle cx="8" cy="4.9" r=".6" fill="currentColor" />
+          </svg>
+          <span>关于</span>
+        </button>
+      </div>
+
+      <div className="set-content">
+        {nav === "theme" && (
+          <div className="set-panel">
+            <div className="set-field-line">
+              <label className="set-field-label">选择字号</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.fontSize}
+                onChange={(e) => updateTermSettings({ fontSize: Number(e.target.value) })}
               >
-                安装更新并重启
-              </button>
+                {FONT_SIZES.map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz}
+                  </option>
+                ))}
+              </select>
             </div>
-            <span className="set-upd-note">将静默移除旧版并安装到所选目录（默认跟随当前安装位置），完成后自动启动；连接、凭据与界面偏好全部保留。</span>
+
+            <div className="set-block-label">选择主题颜色</div>
+            <div className="theme-grid">
+              {TERM_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`theme-card ${termSettings.themeId === t.id ? "active" : ""}`}
+                  style={{ background: t.cardBg, color: t.cardFg }}
+                  onClick={() => updateTermSettings({ themeId: t.id })}
+                >
+                  <span className="theme-card-prefix">$</span>
+                  <span className="theme-card-name">{t.name}</span>
+                  <span className="theme-card-cursor" style={{ background: t.cardCursor }} />
+                </button>
+              ))}
+            </div>
+
+            <div className="set-red-note">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M8 7.2v4" strokeLinecap="round" />
+                <circle cx="8" cy="4.9" r=".6" fill="currentColor" />
+              </svg>
+              <span>默认主题只对新增服务器有效</span>
+            </div>
           </div>
         )}
-        {upd.kind === "error" && <div className="set-upd-msg err">检查失败：{upd.msg}</div>}
-        <div className="set-upd-paths">
-          <div className="set-path-row">
-            <span className="set-path-label">更新包保存目录</span>
-            <span className="set-path-val" title={updDir || "系统临时目录\\LinuxSSH-update"}>{updDir || "默认：系统临时目录\\LinuxSSH-update"}</span>
-            <button className="btn-mini" onClick={() => pickDir("linuxssh.updDir", setUpdDir)}>选择目录</button>
-            {updDir && <button className="btn-mini" onClick={() => resetDir("linuxssh.updDir", setUpdDir)}>重置</button>}
-          </div>
-          <div className="set-path-row">
-            <span className="set-path-label">安装目录</span>
-            <span className="set-path-val" title={instDir || "跟随当前安装位置"}>{instDir || "默认：跟随当前安装位置"}</span>
-            <button className="btn-mini" onClick={() => pickDir("linuxssh.instDir", setInstDir)}>选择目录</button>
-            {instDir && <button className="btn-mini" onClick={() => resetDir("linuxssh.instDir", setInstDir)}>重置</button>}
-          </div>
-        </div>
-        <div className="set-hint">更新源为 GitHub Releases；应用内直接下载并静默换装，不跳浏览器，连接与凭据不受影响。安装包下载后保留在所选目录，不会自动删除。</div>
 
-        <div className="modal-btns">
-          <button className="btn-primary" onClick={onClose}>完成</button>
-        </div>
+        {nav === "other" && (
+          <div className="set-panel set-other-list">
+            <div className="set-field-line">
+              <label className="set-field-label">开启右键粘贴功能</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.rightClickPaste ? "on" : "off"}
+                onChange={(e) => updateTermSettings({ rightClickPaste: e.target.value === "on" })}
+              >
+                <option value="off">关闭</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">在终端中开启鼠标滚轮信号</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.mouseWheelSignal ? "on" : "off"}
+                onChange={(e) => updateTermSettings({ mouseWheelSignal: e.target.value === "on" })}
+              >
+                <option value="off">关闭</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">开启选中即复制到剪切板</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.copyOnSelect ? "on" : "off"}
+                onChange={(e) => updateTermSettings({ copyOnSelect: e.target.value === "on" })}
+              >
+                <option value="off">关闭</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">开启光标闪烁</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.cursorBlink ? "on" : "off"}
+                onChange={(e) => updateTermSettings({ cursorBlink: e.target.value === "on" })}
+              >
+                <option value="off">关闭</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">光标样式</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.cursorStyle}
+                onChange={(e) => updateTermSettings({ cursorStyle: e.target.value as CursorStyle })}
+              >
+                <option value="block">block</option>
+                <option value="underline">underline</option>
+                <option value="bar">bar</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">开启Option+Insert键粘贴选中内容</label>
+              <select
+                className="set-underline-select"
+                value={termSettings.optionInsertPaste ? "on" : "off"}
+                onChange={(e) => updateTermSettings({ optionInsertPaste: e.target.value === "on" })}
+              >
+                <option value="off">关闭</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+
+            <div className="set-field-line">
+              <label className="set-field-label">界面外观模式</label>
+              <select
+                className="set-underline-select"
+                value={pref}
+                onChange={(e) => {
+                  const v = e.target.value as ThemePref;
+                  setPref(v);
+                  setThemePref(v);
+                }}
+              >
+                <option value="dark">黑暗</option>
+                <option value="light">明亮</option>
+                <option value="system">跟随系统</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {nav === "danger" && (
+          <div className="set-panel">
+            <textarea
+              className="set-danger-textarea"
+              placeholder="自定义危险命令"
+              value={termSettings.dangerCommands}
+              onChange={(e) => updateTermSettings({ dangerCommands: e.target.value })}
+            />
+
+            <div className="set-red-note set-danger-note">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M8 7.2v4" strokeLinecap="round" />
+                <circle cx="8" cy="4.9" r=".6" fill="currentColor" />
+              </svg>
+              <span>
+                回车可以拆分多个命令。当您在终端输入这些命令时，它会提示您是否确定要执行这些命令。但是，它并不能匹配所有的内容，例如，按上、下键输入历史命令，或按TAB键完成路径。
+              </span>
+            </div>
+          </div>
+        )}
+
+        {nav === "about" && (
+          <div className="set-panel set-about-panel">
+            <div className="set-about-center">
+              <img className="set-about-logo" src={logo} alt="Telnet" />
+              <div className="set-about-name">Telnet</div>
+              <div className="set-about-ver">Version {ver || "0.4.34"}</div>
+              <div className="set-about-url">https://github.com/jdymss/SHH</div>
+
+              <div className="set-about-upd">
+                <button className="btn-mini primary" disabled={upd.kind === "checking"} onClick={check}>
+                  {upd.kind === "checking" ? "检查中…" : "检查更新"}
+                </button>
+              </div>
+
+              {upd.kind === "latest" && <div className="set-upd-msg ok">已是最新版本（v{upd.tag}）</div>}
+              {upd.kind === "newer" && (
+                <div className="set-upd-msg newer">当前 v{ver} 比线上公开版 v{upd.tag} 更新</div>
+              )}
+              {upd.kind === "found" && (
+                <div className="set-upd-msg found">
+                  <span>发现新版本 v{upd.tag}</span>
+                  {upd.setup && (
+                    <button className="btn-mini primary" onClick={startDownload}>
+                      应用内下载更新
+                    </button>
+                  )}
+                </div>
+              )}
+              {upd.kind === "downloading" && (
+                <div className="set-upd-msg found">
+                  <span>
+                    正在下载 v{upd.tag} … {upd.total ? Math.min(99, Math.round(((upd.got ?? 0) / upd.total) * 100)) : 0}%
+                  </span>
+                  <div className="set-upd-bar">
+                    <div style={{ width: `${upd.total ? Math.min(100, ((upd.got ?? 0) / upd.total) * 100) : 0}%` }} />
+                  </div>
+                </div>
+              )}
+              {upd.kind === "ready" && (
+                <div className="set-upd-msg found">
+                  <span>v{upd.tag} 下载完成</span>
+                  <button
+                    className="btn-mini primary"
+                    onClick={() => api.installUpdate(upd.path!, instDir || undefined).catch((e) => showToast(String(e)))}
+                  >
+                    安装更新并重启
+                  </button>
+                </div>
+              )}
+              {upd.kind === "error" && <div className="set-upd-msg err">检查失败：{upd.msg}</div>}
+
+              <div className="set-upd-paths set-about-paths">
+                <div className="set-path-row">
+                  <span className="set-path-label">更新包保存目录</span>
+                  <span className="set-path-val">{updDir || "默认：系统临时目录"}</span>
+                  <button className="btn-mini" onClick={() => pickDir("linuxssh.updDir", setUpdDir)}>选择</button>
+                  {updDir && <button className="btn-mini" onClick={() => resetDir("linuxssh.updDir", setUpdDir)}>重置</button>}
+                </div>
+                <div className="set-path-row">
+                  <span className="set-path-label">安装目录</span>
+                  <span className="set-path-val">{instDir || "跟随当前安装位置"}</span>
+                  <button className="btn-mini" onClick={() => pickDir("linuxssh.instDir", setInstDir)}>选择</button>
+                  {instDir && <button className="btn-mini" onClick={() => resetDir("linuxssh.instDir", setInstDir)}>重置</button>}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

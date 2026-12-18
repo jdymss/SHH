@@ -185,3 +185,27 @@ export interface MonitorErrorPayload {
   session_id: string;
   error: string;
 }
+
+export type TermThemeId =
+  | "base"
+  | "dark"
+  | "solarized-light"
+  | "solarized-dark"
+  | "dracula"
+  | "ocean";
+
+export type CursorStyle = "block" | "underline" | "bar";
+
+export interface TermSettings {
+  fontSize: number;
+  themeId: TermThemeId;
+  rightClickPaste: boolean;
+  mouseWheelSignal: boolean;
+  copyOnSelect: boolean;
+  cursorBlink: boolean;
+  cursorStyle: CursorStyle;
+  optionInsertPaste: boolean;
+  dangerCommands: string;
+}
+
+export type PageTab = "hosts" | "setting" | "session";

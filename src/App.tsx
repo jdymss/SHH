@@ -10,12 +10,12 @@ import StatusBar from "./components/StatusBar";
 import ConnectDialog from "./components/ConnectDialog";
 import SshConfigEditor from "./components/SshConfigEditor";
 import Settings from "./components/Settings";
+import HostsView from "./components/HostsView";
 import CloudModal from "./components/CloudModal";
 import RdpArea from "./components/RdpArea";
 import { useStore } from "./store";
 import * as api from "./api";
 import { b64ToBytes, terminals } from "./util";
-import logo from "./assets/logo.png";
 import type {
   MonitorErrorPayload,
   MonitorStatsPayload,
@@ -25,15 +25,12 @@ import type {
 } from "./types";
 
 export default function App() {
-  const { sessions, activeId, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, openDialog, view, sidebarWidth, setSidebarWidth, hosts, connect, overlay } = useStore();
+  const { sessions, activeId, dialog, toast, split, setSplit, loadHosts, loadCloudStatus, view, sidebarWidth, setSidebarWidth, overlay, pageTab } = useStore();
   const activeSession = sessions.find((s) => s.id === activeId) ?? null;
   const mainRef = useRef<HTMLDivElement>(null);
   const [cfgOpen, setCfgOpen] = useState(false);
-  const [setOpen, setSetOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [isMax, setIsMax] = useState(false);
-  const defaultHosts = hosts.filter((h) => h.group === "默认分组");
-  const welcomeHosts = defaultHosts.length > 0 ? defaultHosts : hosts;
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -163,11 +160,10 @@ export default function App() {
     <div className={`app ${isMax ? "app-max" : ""}`} style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}>
       <TitleBar
         onOpenConfig={() => setCfgOpen(true)}
-        onOpenSettings={() => setSetOpen(true)}
         onOpenCloud={() => setCloudOpen(true)}
       />
       <div className="body">
-        {sessions.length > 0 && activeSession?.kind !== "rdp" && (
+        {pageTab === "session" && sessions.length > 0 && activeSession?.kind !== "rdp" && (
           <>
             <Sidebar />
             <div
@@ -179,11 +175,15 @@ export default function App() {
           </>
         )}
         <div className="main" ref={mainRef}>
-          {sessions.length > 0 ? (
+          {pageTab === "hosts" ? (
+            <HostsView />
+          ) : pageTab === "setting" ? (
+            <Settings />
+          ) : sessions.length > 0 ? (
             activeSession?.kind === "rdp" ? (
               <RdpArea
                 session={activeSession}
-                overlayOpen={Boolean(dialog || cfgOpen || setOpen || cloudOpen || overlay)}
+                overlayOpen={Boolean(dialog || cfgOpen || cloudOpen || overlay || pageTab !== "session")}
               />
             ) : (
               <>
@@ -205,37 +205,13 @@ export default function App() {
               </>
             )
           ) : (
-            <div className="welcome">
-              <img className="welcome-logo-img" src={logo} alt="Telnet" />
-              <div className="welcome-title">Telnet</div>
-              <div className="welcome-sub">简洁优雅的 SSH 终端、远程文件与 Windows 远程桌面管理</div>
-              <div className="welcome-group">
-                <div className="welcome-group-title">默认分组</div>
-                {welcomeHosts.map((h) => (
-                  <button key={h.id} className="welcome-host" onClick={() => connect(h.id)} title={`${h.username}@${h.host}:${h.port}`}>
-                    <span className="dot" />
-                    <span className="welcome-host-name">{h.name}</span>
-                    {h.protocol === "rdp" && <span className="proto-tag">RDP</span>}
-                    <span className="welcome-host-addr">{h.username}@{h.host}</span>
-                    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M6 3l5 5-5 5" /></svg>
-                  </button>
-                ))}
-                {welcomeHosts.length === 0 && (
-                  <div className="welcome-empty">还没有主机，点击下方按钮新建连接</div>
-                )}
-              </div>
-              <button className="btn-primary" onClick={() => openDialog({ mode: "new", host: null })}>
-                新建连接
-              </button>
-              <div className="welcome-tip">支持 SSH / Windows RDP · 凭据存入系统钥匙串并支持云端端到端加密同步</div>
-            </div>
+            <HostsView />
           )}
         </div>
       </div>
       <StatusBar />
       {dialog && <ConnectDialog />}
       {cfgOpen && <SshConfigEditor onClose={() => setCfgOpen(false)} />}
-      {setOpen && <Settings onClose={() => setSetOpen(false)} />}
       {cloudOpen && <CloudModal onClose={() => setCloudOpen(false)} />}
       {toast && <div className="toast">{toast}</div>}
     </div>

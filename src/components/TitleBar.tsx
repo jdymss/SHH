@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "../store";
 import * as api from "../api";
 import { fmtSize, sessionTitle } from "../util";
-import logo from "../assets/logo.png";
 
 const win = getCurrentWindow();
 const TX_W = 320;
@@ -12,23 +11,51 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(naviga
 
 export default function TitleBar({
   onOpenConfig,
-  onOpenSettings,
   onOpenCloud,
 }: {
   onOpenConfig: () => void;
-  onOpenSettings: () => void;
   onOpenCloud: () => void;
 }) {
-  const { sessions, activeId, setActive, closeSession, openDialog, hosts, connect, transfers, clearTransfers, cloud, setOverlay } = useStore();
+  const {
+    sessions,
+    activeId,
+    setActive,
+    closeSession,
+    openDialog,
+    hosts,
+    connect,
+    transfers,
+    clearTransfers,
+    cloud,
+    setOverlay,
+    pageTab,
+    setPageTab,
+    settingOpen,
+    openSettingTab,
+    closeSettingTab,
+    alwaysOnTop,
+    setAlwaysOnTop,
+    searchOpen,
+    setSearchOpen,
+    hostSearch,
+    setHostSearch,
+    showToast,
+  } = useStore();
+
   const [winFocused, setWinFocused] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [addPos, setAddPos] = useState({ top: 0, left: 0 });
   const [txOpen, setTxOpen] = useState(false);
   const [txPos, setTxPos] = useState({ top: 0, left: 0 });
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [morePos, setMorePos] = useState({ top: 0, left: 0 });
+
   const addRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
-  const txBtnRef = useRef<HTMLDivElement>(null);
   const txPanelRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const txActive = transfers.filter((t) => !t.done).length;
   const txDone = transfers.some((t) => t.done);
@@ -46,23 +73,58 @@ export default function TitleBar({
       });
     }
     setTxOpen(false);
+    setMoreOpen(false);
     setAddOpen(true);
   };
 
-  const toggleTx = () => {
-    if (txOpen) {
-      setTxOpen(false);
+  const toggleMore = () => {
+    if (moreOpen) {
+      setMoreOpen(false);
       return;
     }
-    const r = txBtnRef.current?.getBoundingClientRect();
+    const r = moreBtnRef.current?.getBoundingClientRect();
+    if (r) {
+      setMorePos({
+        top: r.bottom + 5,
+        left: Math.max(8, r.right - 200),
+      });
+    }
+    setAddOpen(false);
+    setTxOpen(false);
+    setMoreOpen(true);
+  };
+
+  const openTxPanel = () => {
+    const r = moreBtnRef.current?.getBoundingClientRect();
     if (r) {
       setTxPos({
         top: r.bottom + 5,
         left: Math.max(8, r.right - TX_W),
       });
     }
+    setMoreOpen(false);
     setAddOpen(false);
     setTxOpen(true);
+  };
+
+  const togglePin = async () => {
+    const next = !alwaysOnTop;
+    try {
+      await win.setAlwaysOnTop(next);
+      setAlwaysOnTop(next);
+      showToast(next ? "已开启窗口置顶" : "已取消窗口置顶");
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const toggleSearch = () => {
+    if (!searchOpen) {
+      setPageTab("hosts");
+      setSearchOpen(true);
+    } else {
+      setSearchOpen(false);
+    }
   };
 
   useEffect(() => {
@@ -77,32 +139,36 @@ export default function TitleBar({
   }, []);
 
   useEffect(() => {
-    setOverlay(addOpen || txOpen);
-  }, [addOpen, txOpen, setOverlay]);
+    setOverlay(addOpen || txOpen || moreOpen);
+  }, [addOpen, txOpen, moreOpen, setOverlay]);
 
   useEffect(() => {
-    if (!addOpen && !txOpen) return;
+    if (!addOpen && !txOpen && !moreOpen) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (
         addRef.current?.contains(t) ||
         addMenuRef.current?.contains(t) ||
-        txBtnRef.current?.contains(t) ||
-        txPanelRef.current?.contains(t)
+        txPanelRef.current?.contains(t) ||
+        moreBtnRef.current?.contains(t) ||
+        moreMenuRef.current?.contains(t)
       )
         return;
       setAddOpen(false);
       setTxOpen(false);
+      setMoreOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setAddOpen(false);
         setTxOpen(false);
+        setMoreOpen(false);
       }
     };
     const onResize = () => {
       setAddOpen(false);
       setTxOpen(false);
+      setMoreOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -112,7 +178,7 @@ export default function TitleBar({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
     };
-  }, [addOpen, txOpen]);
+  }, [addOpen, txOpen, moreOpen]);
 
   return (
     <div className={`titlebar ${winFocused ? "" : "tb-blurred"}`} data-tauri-drag-region>
@@ -131,17 +197,21 @@ export default function TitleBar({
           </button>
         </div>
       )}
-      <div className="tb-brand" data-tauri-drag-region>
-        <img className="app-logo-img" src={logo} alt="" />
-        <span className="app-name">Telnet</span>
-      </div>
 
       <div className="tb-tabs">
-        {sessions.length === 0 && <span className="tb-tabs-empty">未连接</span>}
+        <div
+          className={`tb-tab ${pageTab === "hosts" ? "active" : ""}`}
+          title="服务器列表"
+          onClick={() => setPageTab("hosts")}
+        >
+          <span className="dot on" />
+          <span className="tb-tab-name">hosts</span>
+        </div>
+
         {sessions.map((s) => (
           <div
             key={s.id}
-            className={`tb-tab ${s.id === activeId ? "active" : ""}`}
+            className={`tb-tab ${pageTab === "session" && s.id === activeId ? "active" : ""}`}
             title={sessionTitle(sessions, s)}
             onClick={() => setActive(s.id)}
           >
@@ -159,8 +229,30 @@ export default function TitleBar({
             </button>
           </div>
         ))}
+
+        {settingOpen && (
+          <div
+            className={`tb-tab ${pageTab === "setting" ? "active" : ""}`}
+            title="设置"
+            onClick={() => setPageTab("setting")}
+          >
+            <span className="dot" />
+            <span className="tb-tab-name">Setting</span>
+            <button
+              className="tb-tab-close"
+              title="关闭设置"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeSettingTab();
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         <div className="tb-tab-add-wrap" ref={addRef}>
-          <button className="tb-tab-add" title="新建终端" onClick={toggleAdd}>
+          <button className="tb-tab-add" title="新建连接 / 快速打开" onClick={toggleAdd}>
             +
           </button>
         </div>
@@ -215,48 +307,100 @@ export default function TitleBar({
 
       <div className="tb-fill" data-tauri-drag-region />
 
+      {searchOpen && (
+        <div className="tb-search-box">
+          <input
+            autoFocus
+            value={hostSearch}
+            placeholder="搜索主机名 / IP / 账号…"
+            onChange={(e) => {
+              setHostSearch(e.target.value);
+              if (pageTab !== "hosts") setPageTab("hosts");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSearchOpen(false);
+            }}
+          />
+          <button className="tb-search-clear" title="关闭搜索" onClick={() => setSearchOpen(false)}>
+            ×
+          </button>
+        </div>
+      )}
+
       <div className="tb-switch">
         <button
-          className={`tb-switch-btn tb-cloud-btn ${cloud?.logged_in ? "on" : ""}`}
-          title={cloud?.logged_in ? `云端已登录：${cloud.username}` : "云端账号与资料同步"}
-          onClick={onOpenCloud}
+          className={`tb-switch-btn ${alwaysOnTop ? "on" : ""}`}
+          title={alwaysOnTop ? "取消窗口置顶" : "窗口置顶"}
+          onClick={togglePin}
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .4-5.57A4.2 4.2 0 0 0 4.1 6 2.9 2.9 0 0 0 4.5 12.5Z" />
-          </svg>
-          {cloud?.logged_in && <span className="tb-cloud-name">{cloud.username}</span>}
-        </button>
-      </div>
-
-      <div className="tb-switch">
-        <button className="tb-switch-btn" title="设置" onClick={onOpenSettings}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M2 4.5h6.4M12.6 4.5H14M2 11.5h2.4M8.6 11.5H14" />
-            <circle cx="10.5" cy="4.5" r="1.7" />
-            <circle cx="6.5" cy="11.5" r="1.7" />
+            <path d="M9.5 2.5l4 4-1.5 1.5-1-.3-2.3 2.3.5 2.2-1.2 1.2-2.2-2.2L3 14l2.8-2.8-2.2-2.2 1.2-1.2 2.2.5L9.3 6 9 5l.5-2.5Z" strokeLinejoin="round" />
           </svg>
         </button>
       </div>
 
       <div className="tb-switch">
-        <button className="tb-switch-btn" title="编辑本机 SSH Config" onClick={onOpenConfig}>
+        <button
+          className={`tb-switch-btn ${searchOpen ? "on" : ""}`}
+          title="搜索服务器"
+          onClick={toggleSearch}
+        >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" />
-            <path d="M9.5 1.5v3h3" />
-            <path d="M6.2 8l-1.6 1.5L6.2 11M9.8 8l1.6 1.5L9.8 11" />
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5L14 14" strokeLinecap="round" />
           </svg>
         </button>
       </div>
 
-      <div className="tb-switch" ref={txBtnRef}>
-        <button className="tb-switch-btn tb-tx-btn" title="传输记录" onClick={toggleTx}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M5 13V3M2 6l3-3 3 3" />
-            <path d="M11 3v10M8 10l3 3 3-3" />
+      <div className="tb-switch" ref={moreBtnRef}>
+        <button className="tb-switch-btn" title="更多功能" onClick={toggleMore}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <circle cx="8" cy="3.2" r="1.2" />
+            <circle cx="8" cy="8" r="1.2" />
+            <circle cx="8" cy="12.8" r="1.2" />
           </svg>
           {txActive > 0 && <span className="tb-badge">{txActive}</span>}
         </button>
       </div>
+
+      {moreOpen &&
+        createPortal(
+          <div className="tb-menu tb-more-menu" ref={moreMenuRef} style={{ top: morePos.top, left: morePos.left, width: 200 }}>
+            <div
+              className="tb-menu-item"
+              onClick={() => {
+                openSettingTab();
+                setMoreOpen(false);
+              }}
+            >
+              <span>设置 (Setting)</span>
+            </div>
+            <div
+              className="tb-menu-item"
+              onClick={() => {
+                onOpenCloud();
+                setMoreOpen(false);
+              }}
+            >
+              <span>云端同步</span>
+              <span className="tb-menu-addr">{cloud?.logged_in ? cloud.username : "未登录"}</span>
+            </div>
+            <div
+              className="tb-menu-item"
+              onClick={() => {
+                onOpenConfig();
+                setMoreOpen(false);
+              }}
+            >
+              <span>本机 SSH Config</span>
+            </div>
+            <div className="tb-menu-item" onClick={openTxPanel}>
+              <span>传输记录</span>
+              {txActive > 0 && <span className="tb-menu-addr">{txActive} 进行中</span>}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {txOpen &&
         createPortal(
