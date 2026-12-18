@@ -65,26 +65,26 @@ pub fn launch_rdp(host_id: &str, password: Option<String>) -> Result<String, Str
                 .output();
         }
         let windir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-        #[cfg(target_arch = "x86_64")]
         let candidates = [
-            format!("{windir}\\System64\\mstsc.exe"),
+            format!("{windir}\\SysWOW64\\mstsc.exe"),
+            format!("{windir}\\SysWOW32\\mstsc.exe"),
             format!("{windir}\\System32\\mstsc.exe"),
+            "mstsc".to_string(),
         ];
-        #[cfg(not(target_arch = "x86_64"))]
-        let candidates = [
-            format!("{windir}\\System32\\mstsc.exe"),
-            format!("{windir}\\Sysnative\\mstsc.exe"),
-        ];
-        let mstsc_bin = candidates
-            .into_iter()
-            .find(|p| std::path::Path::new(p).exists())
-            .unwrap_or_else(|| "mstsc".to_string());
 
-        std::process::Command::new(&mstsc_bin)
-            .arg(&rdp_path)
-            .spawn()
-            .map_err(|e| format!("启动 Windows 远程桌面 ({mstsc_bin}) 失败: {e}"))?;
-        return Ok(format!("已启动 Windows 远程桌面（{mstsc_bin}）：{}", host.name));
+        let mut last_err = String::from("未找到可用的 mstsc.exe");
+        for bin in candidates {
+            if bin != "mstsc" && !std::path::Path::new(&bin).exists() {
+                continue;
+            }
+            match std::process::Command::new(&bin).arg(&rdp_path).spawn() {
+                Ok(_) => return Ok(format!("已启动 Windows 远程桌面（{bin}）：{}", host.name)),
+                Err(e) => {
+                    last_err = format!("启动 Windows 远程桌面 ({bin}) 失败: {e}");
+                }
+            }
+        }
+        return Err(last_err);
     }
 
     #[cfg(target_os = "macos")]
