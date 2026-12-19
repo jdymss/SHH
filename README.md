@@ -1,6 +1,8 @@
 # Telnet
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 ![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-green.svg)
+
+
 一款苹果（macOS）设计风格的远程服务器与桌面管理工具（支持 Windows x86/x64 与 macOS Apple Silicon / Intel）：
 **上终端 + 下文件** 的经典分屏布局、左上角三色交通灯苹果风格窗口、磨砂半透明侧栏、**Windows 远程桌面（RDP）一键直连**，以及 **云端账号端到端加密（E2EE）资料同步**。
 
