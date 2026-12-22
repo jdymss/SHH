@@ -38,7 +38,7 @@ jobs:
         run: pgrep -x linuxssh
       - name: Upload screenshot and log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mac-smoke
           path: |
