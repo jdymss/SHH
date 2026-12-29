@@ -20,7 +20,7 @@ dirs = "7"
 tokio = { version = "1", features = ["sync", "time", "fs", "io-util"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"] }
 aes-gcm = "0.10"
-pbkdf2 = { version = "0.12", features = ["hmac"] }
+pbkdf2 = { version = "0.13", features = ["hmac"] }
 sha2 = "0.10"
 rand = "0.8"
 ironrdp = { version = "0.18", features = ["session", "connector", "graphics", "input"] }
